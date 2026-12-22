@@ -3,9 +3,16 @@ import { ArrowUpDown, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import type { Session } from "@/lib/types";
-import { formatBytes, formatDuration, formatRelativeTime } from "@/lib/format";
+import { formatBytes, formatDuration, formatRelativeTime, sessionDurationSec } from "@/lib/format";
 import { getSessionReplayUrl } from "@/lib/api";
 import { getStatusConfig } from "@/lib/status";
+import {
+  matchesCreatedAt,
+  matchesDuration,
+  matchesProxyBytes,
+  matchesRegion,
+  matchesStatus,
+} from "@/lib/filter-sessions";
 import { cn } from "@/lib/utils";
 import { CopyableId } from "./CopyableId";
 
@@ -25,10 +32,8 @@ export const columns: ColumnDef<Session>[] = [
         </div>
       );
     },
-    filterFn: (row, _columnId, filterValue) => {
-      if (!filterValue || filterValue === "ALL") return true;
-      return row.getValue("status") === filterValue;
-    },
+    filterFn: (row, _columnId, filterValue) =>
+      matchesStatus(row.getValue<string>("status"), filterValue as string),
   },
   {
     accessorKey: "id",
@@ -50,25 +55,13 @@ export const columns: ColumnDef<Session>[] = [
     cell: ({ row }) => <span className="font-mono">{formatRelativeTime(row.getValue("createdAt"))}</span>,
     sortingFn: "datetime",
     filterFn: (row, _columnId, filterValue) => {
-      const { after, before } = filterValue as {
-        after?: string;
-        before?: string;
-      };
-      const created = new Date(row.getValue<string>("createdAt")).getTime();
-      if (after && created < new Date(after).getTime()) return false;
-      if (before && created > new Date(before + "T23:59:59").getTime())
-        return false;
-      return true;
+      const { after, before } = filterValue as { after?: string; before?: string };
+      return matchesCreatedAt(row.getValue<string>("createdAt"), after, before);
     },
   },
   {
     id: "duration",
-    accessorFn: (row) => {
-      if (!row.startedAt) return null;
-      const start = new Date(row.startedAt).getTime();
-      const end = row.endedAt ? new Date(row.endedAt).getTime() : Date.now();
-      return (end - start) / 1000;
-    },
+    accessorFn: (row) => sessionDurationSec(row),
     header: ({ column }) => (
       <Button
         variant="ghost"
@@ -88,12 +81,8 @@ export const columns: ColumnDef<Session>[] = [
       return a - b;
     },
     filterFn: (row, _columnId, filterValue) => {
-      const val = row.getValue<number | null>("duration");
-      if (val === null) return false;
       const { min, max } = filterValue as { min?: number; max?: number };
-      if (min != null && val < min) return false;
-      if (max != null && val > max) return false;
-      return true;
+      return matchesDuration(row.getValue<number | null>("duration"), min, max);
     },
   },
   {
@@ -102,11 +91,8 @@ export const columns: ColumnDef<Session>[] = [
     cell: ({ row }) => (
       <span className="font-mono text-xs">{row.getValue<string>("region") || "-"}</span>
     ),
-    filterFn: (row, _columnId, filterValue) => {
-      const regions = filterValue as string[];
-      if (!regions || regions.length === 0) return true;
-      return regions.includes(row.getValue<string>("region"));
-    },
+    filterFn: (row, _columnId, filterValue) =>
+      matchesRegion(row.getValue<string>("region"), filterValue as string[]),
   },
   {
     accessorKey: "proxyBytes",
@@ -122,11 +108,8 @@ export const columns: ColumnDef<Session>[] = [
     ),
     cell: ({ row }) => <span className="font-mono">{formatBytes(row.getValue<number>("proxyBytes") ?? 0)}</span>,
     filterFn: (row, _columnId, filterValue) => {
-      const bytes = row.getValue<number>("proxyBytes") ?? 0;
       const { min, max } = filterValue as { min?: number; max?: number };
-      if (min != null && bytes < min) return false;
-      if (max != null && bytes > max) return false;
-      return true;
+      return matchesProxyBytes(row.getValue<number>("proxyBytes") ?? 0, min, max);
     },
   },
   {

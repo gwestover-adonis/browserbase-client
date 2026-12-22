@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { RefreshCw, Search, TableProperties, BarChart3, Radio } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { RefreshCw, Search, TableProperties, BarChart3 } from "lucide-react";
 import { listSessions } from "@/lib/api";
 import type { Session, SessionsQueryParams } from "@/lib/types";
 import { Button } from "@/components/ui/button";
@@ -9,14 +9,16 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { SessionFilters, type SessionFiltersHandle } from "./SessionFilters";
 import { SessionTable } from "./SessionTable";
-import { SessionDetail } from "./SessionDetail";
 import { MetricsStrip } from "./MetricsStrip";
-import { useLiveRunning } from "./useLiveRunning";
-import { AnalyticsDashboard } from "@/components/analytics/AnalyticsDashboard";
 import { columns } from "./columns";
 import type { PropertyFilters } from "@/lib/property-filters";
 import { defaultFilters } from "@/lib/property-filters";
 import { useMetadataSchema } from "@/lib/metadata-schema";
+
+const SessionDetail = lazy(() => import("./SessionDetail").then((m) => ({ default: m.SessionDetail })));
+const AnalyticsDashboard = lazy(() =>
+  import("@/components/analytics/AnalyticsDashboard").then((m) => ({ default: m.AnalyticsDashboard })),
+);
 
 export function SessionsPage() {
   const [sessions, setSessions] = useState<Session[]>([]);
@@ -30,7 +32,6 @@ export function SessionsPage() {
   const [activeTab, setActiveTab] = useState("table");
   const { keyPaths, valuesForKey } = useMetadataSchema(sessions);
   const filtersRef = useRef<SessionFiltersHandle>(null);
-  const liveSessions = useLiveRunning();
 
   const fetchSessions = useCallback(async (params?: SessionsQueryParams) => {
     setIsLoading(true);
@@ -147,15 +148,6 @@ export function SessionsPage() {
                 <BarChart3 className="size-3.5" />
                 Analytics
               </TabsTrigger>
-              {liveSessions.length > 0 && (
-                <TabsTrigger value="live">
-                  <Radio className="size-3.5 animate-pulse" />
-                  Live
-                  <span className="ml-1 rounded-full bg-current/20 px-1.5 py-0 text-[10px] font-mono tabular-nums">
-                    {liveSessions.length}
-                  </span>
-                </TabsTrigger>
-              )}
             </TabsList>
 
             <TabsContent value="table" className="flex-1 overflow-hidden min-h-0">
@@ -170,31 +162,29 @@ export function SessionsPage() {
 
             <TabsContent value="analytics" className="flex-1 overflow-hidden min-h-0">
               <ScrollArea className="h-full overflow-hidden">
-                <AnalyticsDashboard
-                  sessions={sessions}
-                  statusFilter={statusFilter}
-                  propertyFilters={propertyFilters}
-                  onBrush={handleBrush}
-                />
+                <Suspense fallback={<div className="flex justify-center p-8"><Spinner className="size-6" /></div>}>
+                  <AnalyticsDashboard
+                    sessions={sessions}
+                    statusFilter={statusFilter}
+                    propertyFilters={propertyFilters}
+                    onBrush={handleBrush}
+                  />
+                </Suspense>
               </ScrollArea>
-            </TabsContent>
-
-            <TabsContent value="live" className="flex-1 overflow-hidden min-h-0">
-              <SessionTable
-                columns={columns}
-                data={liveSessions}
-                onRowClick={setSelectedSession}
-              />
             </TabsContent>
           </Tabs>
         </>
       )}
 
-      <SessionDetail
-        session={selectedSession}
-        open={selectedSession !== null}
-        onClose={() => setSelectedSession(null)}
-      />
+      {selectedSession && (
+        <Suspense fallback={null}>
+          <SessionDetail
+            session={selectedSession}
+            open
+            onClose={() => setSelectedSession(null)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

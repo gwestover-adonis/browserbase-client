@@ -8,10 +8,10 @@ import {
   type ColumnDef,
   type ColumnFiltersState,
   type SortingState,
+  type Table as ReactTable,
 } from "@tanstack/react-table";
 import { useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
-import type { Table as ReactTable } from "@tanstack/react-table";
 import {
   Table,
   TableBody,
@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import type { PropertyFilters } from "@/lib/property-filters";
 
 function getPageNumbers(current: number, total: number): (number | "…")[] {
   if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
@@ -67,7 +68,6 @@ function Pagination<T>({ table }: { table: ReactTable<T> }) {
     </div>
   );
 }
-import type { PropertyFilters } from "@/lib/property-filters";
 
 const PROPERTY_FILTER_COLUMNS = [
   "createdAt",

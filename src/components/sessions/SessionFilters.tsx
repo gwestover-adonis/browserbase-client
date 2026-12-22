@@ -1,4 +1,4 @@
-import { useCallback, useImperativeHandle, useState, type Ref } from "react";
+import { useImperativeHandle, useState, type Ref } from "react";
 import { Bookmark, BookmarkCheck, ChevronDown, Code, Filter, LayoutGrid, Trash2, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Badge, badgeVariants } from "@/components/ui/badge";
@@ -114,13 +114,13 @@ export function SessionFilters({
   const [savedViews, setSavedViews] = useState<SavedView[]>(() => getSavedViews());
   const [saveViewName, setSaveViewName] = useState("");
 
-  const getQueryString = useCallback((): string | undefined => {
+  function getQueryString(): string | undefined {
     if (mode === "builder") {
       const q = conditionsToQuery(conditions);
       return q || undefined;
     }
     return rawQuery.trim() || undefined;
-  }, [mode, conditions, rawQuery]);
+  }
 
   function handleSearch() {
     onSearch({
@@ -199,9 +199,11 @@ export function SessionFilters({
     setSavedViews(getSavedViews());
   }
 
+  const queryString = getQueryString();
   const pills = getActivePropertyPills(propertyFilters);
-  const metadataActive = getQueryString() != null;
+  const metadataActive = queryString != null;
   const statusActive = status !== "ALL";
+  const statusCfg = statusActive ? getStatusConfig(status) : null;
   const totalCount = pills.length + (metadataActive ? 1 : 0) + (statusActive ? 1 : 0);
 
   return (
@@ -228,38 +230,35 @@ export function SessionFilters({
         </Button>
 
         {/* Active status pill */}
-        {statusActive && (() => {
-          const cfg = getStatusConfig(status);
-          return (
-            <span
-              className={cn(
-                badgeVariants({ variant: cfg.badgeVariant }),
-                "border flex items-center gap-1",
-                cfg.className
-              )}
+        {statusCfg && (
+          <span
+            className={cn(
+              badgeVariants({ variant: statusCfg.badgeVariant }),
+              "border flex items-center gap-1",
+              statusCfg.className
+            )}
+          >
+            {statusCfg.label}
+            <button
+              type="button"
+              className="hover:opacity-70"
+              onClick={() => {
+                handleStatusChange("ALL");
+                onSearch({
+                  status: undefined,
+                  q: queryString,
+                });
+              }}
             >
-              {cfg.label}
-              <button
-                type="button"
-                className="hover:opacity-70"
-                onClick={() => {
-                  handleStatusChange("ALL");
-                  onSearch({
-                    status: undefined,
-                    q: getQueryString(),
-                  });
-                }}
-              >
-                <X className="size-2.5" />
-              </button>
-            </span>
-          );
-        })()}
+              <X className="size-2.5" />
+            </button>
+          </span>
+        )}
 
         {/* Active metadata query pill */}
-        {metadataActive && (
+        {metadataActive && queryString && (
           <span className={cn(badgeVariants({ variant: "secondary" }), "flex items-center gap-1 font-mono text-xs")}>
-            q:{getQueryString()!.slice(0, 30)}{getQueryString()!.length > 30 ? "…" : ""}
+            q:{queryString.slice(0, 30)}{queryString.length > 30 ? "…" : ""}
             <button
               type="button"
               className="hover:opacity-70"

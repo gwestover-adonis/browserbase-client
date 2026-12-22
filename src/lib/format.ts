@@ -1,9 +1,31 @@
+import type { Session } from "./types";
+
 export function formatBytes(bytes: number): string {
   if (bytes === 0) return "—";
   const units = ["B", "KB", "MB", "GB"];
   const i = Math.floor(Math.log(bytes) / Math.log(1024));
   const value = bytes / Math.pow(1024, i);
   return `${value.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
+}
+
+/** Elapsed seconds; running sessions use Date.now() as end. */
+export function sessionDurationSec(
+  s: Pick<Session, "startedAt" | "endedAt">,
+): number | null {
+  if (!s.startedAt) return null;
+  const start = new Date(s.startedAt).getTime();
+  const end = s.endedAt ? new Date(s.endedAt).getTime() : Date.now();
+  return (end - start) / 1000;
+}
+
+/** Humanize a duration already expressed in seconds (analytics averages, etc.). */
+export function formatSeconds(sec: number | null): string {
+  if (sec === null) return "-";
+  if (sec < 1) return `${Math.round(sec * 1000)}ms`;
+  if (sec < 60) return `${sec.toFixed(1)}s`;
+  const min = sec / 60;
+  if (min < 60) return `${min.toFixed(1)}m`;
+  return `${(min / 60).toFixed(1)}h`;
 }
 
 export function formatDuration(startedAt: string | null, endedAt: string | null): string {

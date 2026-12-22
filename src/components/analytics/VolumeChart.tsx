@@ -12,7 +12,7 @@ import {
 } from "recharts";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import type { VolumeDataPoint } from "@/lib/analytics";
-import { STATUS_COLORS } from "./chart-colors";
+import { STATUS_CONFIG } from "@/lib/status";
 import { formatDateLabel } from "@/lib/format";
 
 interface BrushRange {
@@ -100,10 +100,10 @@ export function VolumeChart({ data, onBrush }: VolumeChartProps) {
               iconSize={10}
               wrapperStyle={{ fontSize: "0.75rem" }}
             />
-            <Bar dataKey="COMPLETED" stackId="a" fill={STATUS_COLORS.COMPLETED} name="Completed" />
-            <Bar dataKey="RUNNING" stackId="a" fill={STATUS_COLORS.RUNNING} name="Running" />
-            <Bar dataKey="TIMED_OUT" stackId="a" fill={STATUS_COLORS.TIMED_OUT} name="Timed Out" />
-            <Bar dataKey="ERROR" stackId="a" fill={STATUS_COLORS.ERROR} name="Error" radius={[2, 2, 0, 0]} />
+            <Bar dataKey="COMPLETED" stackId="a" fill={STATUS_CONFIG.COMPLETED.chartColor} name="Completed" />
+            <Bar dataKey="RUNNING" stackId="a" fill={STATUS_CONFIG.RUNNING.chartColor} name="Running" />
+            <Bar dataKey="TIMED_OUT" stackId="a" fill={STATUS_CONFIG.TIMED_OUT.chartColor} name="Timed Out" />
+            <Bar dataKey="ERROR" stackId="a" fill={STATUS_CONFIG.ERROR.chartColor} name="Error" radius={[2, 2, 0, 0]} />
             {onBrush && (
               <Brush
                 dataKey="date"

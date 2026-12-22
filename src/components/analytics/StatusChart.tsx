@@ -1,7 +1,7 @@
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from "recharts";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import type { StatusCount } from "@/lib/analytics";
-import { STATUS_COLORS } from "./chart-colors";
+import { STATUS_CONFIG } from "@/lib/status";
 
 interface StatusChartProps {
   data: StatusCount[];
@@ -48,7 +48,7 @@ export function StatusChart({ data }: StatusChartProps) {
                 strokeWidth={0}
               >
                 {withValues.map((entry) => (
-                  <Cell key={entry.status} fill={STATUS_COLORS[entry.status]} />
+                  <Cell key={entry.status} fill={STATUS_CONFIG[entry.status].chartColor} />
                 ))}
               </Pie>
               <Tooltip
@@ -91,7 +91,7 @@ export function StatusChart({ data }: StatusChartProps) {
               <div key={d.status} className="flex items-center gap-2 text-sm">
                 <span
                   className="size-2.5 rounded-full shrink-0"
-                  style={{ backgroundColor: STATUS_COLORS[d.status] }}
+                  style={{ backgroundColor: STATUS_CONFIG[d.status].chartColor }}
                 />
                 <span className="text-muted-foreground">{d.status}</span>
                 <span className="font-medium">{d.count}</span>

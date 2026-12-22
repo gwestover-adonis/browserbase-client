@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { STORAGE_KEY, setSelectedProject } from "./project-state";
 
 export interface Project {
@@ -45,10 +45,10 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       .finally(() => setIsLoading(false));
   }, []);
 
-  const setSelected = useCallback((name: string) => {
+  function setSelected(name: string) {
     setSelectedState(name);
     setSelectedProject(name);
-  }, []);
+  }
 
   return (
     <ProjectContext.Provider value={{ projects, selected, setSelected, isLoading }}>

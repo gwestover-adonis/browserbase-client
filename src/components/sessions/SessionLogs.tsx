@@ -7,6 +7,7 @@ import type { SessionLog } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { formatLogTime } from "@/lib/format";
+import { isDarkMode } from "@/lib/use-theme";
 
 interface SessionLogsProps {
   sessionId: string;
@@ -37,9 +38,7 @@ function summarize(log: SessionLog): string {
 function LogEntry({ log }: { log: SessionLog }) {
   const [expanded, setExpanded] = useState(false);
   const [showRaw, setShowRaw] = useState(false);
-  const isDark =
-    typeof document !== "undefined" &&
-    document.documentElement.classList.contains("dark");
+  const isDark = isDarkMode();
 
   const method = log.method ?? "(unknown)";
   const domain = method.includes(".") ? method.split(".")[0] : method;

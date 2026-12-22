@@ -10,7 +10,7 @@ import {
   computeConcurrency,
 } from "@/lib/analytics";
 import { analyzeFrequency } from "@/lib/fft";
-import { formatBytes } from "@/lib/format";
+import { formatBytes, formatSeconds, sessionDurationSec } from "@/lib/format";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { VolumeChart } from "./VolumeChart";
 import { StatusChart } from "./StatusChart";
@@ -34,15 +34,9 @@ interface AnalyticsDashboardProps {
 function formatAvgDuration(sessions: Session[]): string {
   const durations = sessions
     .filter((s) => s.startedAt && s.endedAt)
-    .map((s) => new Date(s.endedAt!).getTime() - new Date(s.startedAt!).getTime());
+    .map((s) => sessionDurationSec(s)!);
   if (durations.length === 0) return "-";
-  const avgMs = durations.reduce((a, b) => a + b, 0) / durations.length;
-  if (avgMs < 1000) return `${Math.round(avgMs)}ms`;
-  const sec = avgMs / 1000;
-  if (sec < 60) return `${sec.toFixed(1)}s`;
-  const min = sec / 60;
-  if (min < 60) return `${min.toFixed(1)}m`;
-  return `${(min / 60).toFixed(1)}h`;
+  return formatSeconds(durations.reduce((a, b) => a + b, 0) / durations.length);
 }
 
 export function AnalyticsDashboard({
@@ -65,15 +59,11 @@ export function AnalyticsDashboard({
     return analyzeFrequency(concurrency.rawMinutePeaks, concurrency.rawMinutePeaks.length);
   }, [concurrency.rawMinutePeaks]);
 
-  const errorRate = useMemo(() => {
-    if (filtered.length === 0) return 0;
-    return (filtered.filter((s) => s.status === "ERROR").length / filtered.length) * 100;
-  }, [filtered]);
-
-  const totalProxy = useMemo(
-    () => filtered.reduce((sum, s) => sum + s.proxyBytes, 0),
-    [filtered],
-  );
+  const errorRate =
+    filtered.length === 0
+      ? 0
+      : (filtered.filter((s) => s.status === "ERROR").length / filtered.length) * 100;
+  const totalProxy = filtered.reduce((sum, s) => sum + s.proxyBytes, 0);
 
   return (
     <div className="space-y-4">

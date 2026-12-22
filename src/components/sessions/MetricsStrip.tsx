@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import type { Session } from "@/lib/types";
 import type { PropertyFilters } from "@/lib/property-filters";
 import { filterSessions } from "@/lib/filter-sessions";
-import { formatBytes } from "@/lib/format";
+import { formatBytes, sessionDurationSec } from "@/lib/format";
 
 interface MetricsStripProps {
   sessions: Session[];
@@ -18,19 +18,17 @@ interface Metric {
 
 function computeMetrics(filtered: Session[]): Metric[] {
   const total = filtered.length;
-
   const errors = filtered.filter((s) => s.status === "ERROR").length;
   const errorRate = total > 0 ? (errors / total) * 100 : 0;
 
   const durations = filtered
     .filter((s) => s.startedAt && s.endedAt)
-    .map((s) => (new Date(s.endedAt!).getTime() - new Date(s.startedAt!).getTime()) / 1000)
+    .map((s) => sessionDurationSec(s)!)
     .sort((a, b) => a - b);
 
   let p50 = "-";
   if (durations.length > 0) {
-    const mid = Math.floor(durations.length / 2);
-    const val = durations[mid];
+    const val = durations[Math.floor(durations.length / 2)];
     p50 = val < 60 ? `${val.toFixed(0)}s` : `${(val / 60).toFixed(1)}m`;
   }
 
@@ -49,12 +47,10 @@ function computeMetrics(filtered: Session[]): Metric[] {
 }
 
 export function MetricsStrip({ sessions, statusFilter, propertyFilters }: MetricsStripProps) {
-  const filtered = useMemo(
-    () => filterSessions(sessions, statusFilter, propertyFilters),
+  const metrics = useMemo(
+    () => computeMetrics(filterSessions(sessions, statusFilter, propertyFilters)),
     [sessions, statusFilter, propertyFilters],
   );
-
-  const metrics = useMemo(() => computeMetrics(filtered), [filtered]);
 
   return (
     <div className="flex items-center gap-4 rounded-md border bg-muted/40 px-3 py-1.5 shrink-0 text-xs">
