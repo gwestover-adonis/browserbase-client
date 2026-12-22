@@ -7,13 +7,13 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
-      "@": path.resolve(__dirname, "./src"),
+      "@": path.resolve(import.meta.dirname, "./src"),
     },
   },
   server: {
     proxy: {
       "/api": {
-        target: "http://localhost:3002",
+        target: "http://127.0.0.1:3002",
         changeOrigin: true,
       },
     },

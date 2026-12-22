@@ -1,74 +1,57 @@
 import { useMemo } from "react";
 import { Clock, AlertTriangle, Activity, ArrowDownUp } from "lucide-react";
 import type { Session } from "@/lib/types";
-import type { PropertyFilters } from "@/lib/property-filters";
-import { filterSessions } from "@/lib/filter-sessions";
 import {
+  averageDuration,
+  computeArrivalsPerMinute,
   computeVolumeByDay,
   computeStatusBreakdown,
   computeDurationDistribution,
   computeConcurrency,
 } from "@/lib/analytics";
 import { analyzeFrequency } from "@/lib/fft";
-import { formatBytes, formatSeconds, sessionDurationSec } from "@/lib/format";
+import { formatBytes, formatSeconds } from "@/lib/format";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
-import { VolumeChart } from "./VolumeChart";
+import { VolumeChart, type DateRange } from "./VolumeChart";
 import { StatusChart } from "./StatusChart";
 import { DurationChart } from "./DurationChart";
 import { MetadataGrouping } from "./MetadataGrouping";
 import { ConcurrencyChart } from "./ConcurrencyChart";
 import { FrequencyChart } from "./FrequencyChart";
 
-interface BrushRange {
-  startDate: string;
-  endDate: string;
-}
-
 interface AnalyticsDashboardProps {
   sessions: Session[];
-  statusFilter: string;
-  propertyFilters: PropertyFilters;
-  onBrush?: (range: BrushRange | null) => void;
-}
-
-function formatAvgDuration(sessions: Session[]): string {
-  const durations = sessions
-    .filter((s) => s.startedAt && s.endedAt)
-    .map((s) => sessionDurationSec(s)!);
-  if (durations.length === 0) return "-";
-  return formatSeconds(durations.reduce((a, b) => a + b, 0) / durations.length);
+  /** The same sessions without the date filter, for the volume chart's brush. */
+  sessionsAnyDate: Session[];
+  dateRange: DateRange;
+  onDateRangeChange: (range: DateRange) => void;
 }
 
 export function AnalyticsDashboard({
   sessions,
-  statusFilter,
-  propertyFilters,
-  onBrush,
+  sessionsAnyDate,
+  dateRange,
+  onDateRangeChange,
 }: AnalyticsDashboardProps) {
-  const filtered = useMemo(
-    () => filterSessions(sessions, statusFilter, propertyFilters),
-    [sessions, statusFilter, propertyFilters],
+  const volume = useMemo(() => computeVolumeByDay(sessionsAnyDate), [sessionsAnyDate]);
+  const statusBreakdown = useMemo(() => computeStatusBreakdown(sessions), [sessions]);
+  const duration = useMemo(() => computeDurationDistribution(sessions), [sessions]);
+  const concurrency = useMemo(() => computeConcurrency(sessions), [sessions]);
+  const frequencyAnalysis = useMemo(
+    () => analyzeFrequency(computeArrivalsPerMinute(sessions)),
+    [sessions],
   );
 
-  const volume = useMemo(() => computeVolumeByDay(filtered), [filtered]);
-  const statusBreakdown = useMemo(() => computeStatusBreakdown(filtered), [filtered]);
-  const duration = useMemo(() => computeDurationDistribution(filtered), [filtered]);
-  const concurrency = useMemo(() => computeConcurrency(filtered), [filtered]);
-  const frequencyAnalysis = useMemo(() => {
-    if (!concurrency.rawMinutePeaks || concurrency.rawMinutePeaks.length < 30) return null;
-    return analyzeFrequency(concurrency.rawMinutePeaks, concurrency.rawMinutePeaks.length);
-  }, [concurrency.rawMinutePeaks]);
-
   const errorRate =
-    filtered.length === 0
+    sessions.length === 0
       ? 0
-      : (filtered.filter((s) => s.status === "ERROR").length / filtered.length) * 100;
-  const totalProxy = filtered.reduce((sum, s) => sum + s.proxyBytes, 0);
+      : (sessions.filter((s) => s.status === "ERROR").length / sessions.length) * 100;
+  const totalProxy = sessions.reduce((sum, s) => sum + (s.proxyBytes ?? 0), 0);
 
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <VolumeChart data={volume} onBrush={onBrush} />
+        <VolumeChart data={volume} range={dateRange} onRangeChange={onDateRangeChange} />
         <StatusChart data={statusBreakdown} />
       </div>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -82,12 +65,12 @@ export function AnalyticsDashboard({
               <StatItem
                 icon={<Activity className="size-4" />}
                 label="Total Sessions"
-                value={String(filtered.length)}
+                value={String(sessions.length)}
               />
               <StatItem
                 icon={<Clock className="size-4" />}
                 label="Avg Duration"
-                value={formatAvgDuration(filtered)}
+                value={formatSeconds(averageDuration(sessions))}
               />
               <StatItem
                 icon={<AlertTriangle className="size-4" />}
@@ -105,7 +88,7 @@ export function AnalyticsDashboard({
       </div>
       <ConcurrencyChart data={concurrency.data} summary={concurrency.summary} />
       <FrequencyChart analysis={frequencyAnalysis} />
-      <MetadataGrouping sessions={filtered} />
+      <MetadataGrouping sessions={sessions} />
     </div>
   );
 }

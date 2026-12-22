@@ -1,15 +1,14 @@
 import type { Session, SessionStatus } from "./types";
-import { sessionDurationSec } from "./format";
+import { addDays, toLocalDay } from "./dates";
+import { finishedDurationSec } from "./format";
+import { splitKeyPath } from "./key-path";
+import { STATUS_CONFIG } from "./status";
 
 // ── Types ──────────────────────────────────────────────────────────
 
-export interface VolumeDataPoint {
-  date: string; // "2024-01-15" or "2024-W03" for weekly
-  COMPLETED: number;
-  ERROR: number;
-  TIMED_OUT: number;
-  RUNNING: number;
-}
+export type VolumeDataPoint = Record<SessionStatus, number> & {
+  date: string; // local day, "2024-01-15"
+};
 
 export interface StatusCount {
   status: SessionStatus;
@@ -25,12 +24,14 @@ export interface DurationBucket {
 }
 
 export interface MetadataGroup {
+  /** Unique within a result; a real value can share its label with a special group. */
+  id: string;
   value: string;
   count: number;
   avgDurationSec: number | null;
   errorRate: number; // 0-1
   avgProxyBytes: number;
-  isSpecial?: boolean; // true for "No value" and "Other"
+  isSpecial: boolean; // "(no value)", "(object)" and "(other)"
 }
 
 export interface ConcurrencyDataPoint {
@@ -41,6 +42,7 @@ export interface ConcurrencyDataPoint {
 
 export interface ConcurrencySummary {
   peakConcurrency: number;
+  /** Time-weighted: total session time divided by the time range. */
   avgConcurrency: number;
   peakTime: string | null;
   granularity: string;
@@ -49,26 +51,28 @@ export interface ConcurrencySummary {
 export interface ConcurrencyResult {
   data: ConcurrencyDataPoint[];
   summary: ConcurrencySummary;
-  rawMinutePeaks?: number[];
 }
 
 // ── Helpers ────────────────────────────────────────────────────────
 
-function toDateKey(iso: string): string {
-  return iso.slice(0, 10); // "2024-01-15"
+function mean(values: number[]): number | null {
+  return values.length > 0 ? values.reduce((a, b) => a + b, 0) / values.length : null;
 }
 
-function toWeekKey(iso: string): string {
-  const d = new Date(iso);
-  // ISO week: find the Thursday of this week, then compute the week number
-  const day = d.getUTCDay();
-  const thu = new Date(d);
-  thu.setUTCDate(d.getUTCDate() - ((day + 6) % 7) + 3);
-  const year = thu.getUTCFullYear();
-  const jan4 = new Date(Date.UTC(year, 0, 4));
-  const weekNum =
-    1 + Math.round(((thu.getTime() - jan4.getTime()) / 86400000 - 3 + ((jan4.getUTCDay() + 6) % 7)) / 7);
-  return `${year}-W${String(weekNum).padStart(2, "0")}`;
+export function median(values: number[]): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+/** Durations of finished sessions, in seconds. */
+export function finishedDurations(sessions: Session[]): number[] {
+  return sessions.map(finishedDurationSec).filter((d): d is number => d !== null);
+}
+
+export function averageDuration(sessions: Session[]): number | null {
+  return mean(finishedDurations(sessions));
 }
 
 function resolveKeyPath(
@@ -76,7 +80,7 @@ function resolveKeyPath(
   keyPath: string,
 ): unknown {
   if (!metadata) return undefined;
-  const segments = keyPath.split(".");
+  const segments = splitKeyPath(keyPath);
   let current: unknown = metadata;
   for (const segment of segments) {
     if (current === null || current === undefined || typeof current !== "object") {
@@ -89,36 +93,36 @@ function resolveKeyPath(
 
 // ── Volume by day ──────────────────────────────────────────────────
 
+const ALL_STATUSES = Object.keys(STATUS_CONFIG) as SessionStatus[];
+
+/** One point per local day from first to last session, including empty days. */
 export function computeVolumeByDay(sessions: Session[]): VolumeDataPoint[] {
-  if (sessions.length === 0) return [];
-
-  // Determine date range to decide day vs week bucketing
-  const dates = sessions.map((s) => new Date(s.createdAt).getTime());
-  const minDate = Math.min(...dates);
-  const maxDate = Math.max(...dates);
-  const rangeInDays = (maxDate - minDate) / (1000 * 60 * 60 * 24);
-  const useWeeks = rangeInDays > 90;
-
-  const bucketKey = useWeeks ? toWeekKey : toDateKey;
-
-  const buckets = new Map<string, VolumeDataPoint>();
-
+  const byDay = new Map<string, Session[]>();
+  let first: string | undefined;
+  let last: string | undefined;
   for (const s of sessions) {
-    const key = bucketKey(s.createdAt);
-    let point = buckets.get(key);
-    if (!point) {
-      point = { date: key, COMPLETED: 0, ERROR: 0, TIMED_OUT: 0, RUNNING: 0 };
-      buckets.set(key, point);
-    }
-    point[s.status]++;
+    const day = toLocalDay(new Date(s.createdAt));
+    const existing = byDay.get(day);
+    if (existing) existing.push(s);
+    else byDay.set(day, [s]);
+    if (first === undefined || day < first) first = day;
+    if (last === undefined || day > last) last = day;
   }
+  if (first === undefined || last === undefined) return [];
 
-  return [...buckets.values()].sort((a, b) => a.date.localeCompare(b.date));
+  const points: VolumeDataPoint[] = [];
+  for (let day = first; day <= last; day = addDays(day, 1)) {
+    const point = { date: day } as VolumeDataPoint;
+    for (const status of ALL_STATUSES) point[status] = 0;
+    for (const s of byDay.get(day) ?? []) {
+      if (s.status in STATUS_CONFIG) point[s.status]++;
+    }
+    points.push(point);
+  }
+  return points;
 }
 
 // ── Status breakdown ───────────────────────────────────────────────
-
-const ALL_STATUSES: SessionStatus[] = ["COMPLETED", "ERROR", "TIMED_OUT", "RUNNING"];
 
 export function computeStatusBreakdown(sessions: Session[]): StatusCount[] {
   const counts = new Map<SessionStatus, number>();
@@ -150,7 +154,7 @@ export function computeDurationDistribution(sessions: Session[]): DurationBucket
   const buckets: DurationBucket[] = DURATION_BUCKETS.map((b) => ({ ...b, count: 0 }));
 
   for (const s of sessions) {
-    const dur = sessionDurationSec(s);
+    const dur = finishedDurationSec(s);
     if (dur === null) continue;
     for (const bucket of buckets) {
       if (dur >= bucket.min && dur < bucket.max) {
@@ -165,89 +169,53 @@ export function computeDurationDistribution(sessions: Session[]): DurationBucket
 
 // ── Metadata-driven grouping ───────────────────────────────────────
 
+/**
+ * Group sessions by a metadata value: the topN most common values, then the
+ * special groups (remaining values merged, objects, sessions without the key).
+ */
 export function computeMetadataGroups(
   sessions: Session[],
   keyPath: string,
   topN: number,
 ): MetadataGroup[] {
-  // Group sessions by resolved metadata value
-  const groups = new Map<string, Session[]>();
+  const byValue = new Map<string, Session[]>();
+  const missing: Session[] = [];
+  const objects: Session[] = [];
 
   for (const s of sessions) {
     const raw = resolveKeyPath(s.userMetadata, keyPath);
-    let key: string;
-    if (raw === undefined || raw === null) {
-      key = "No value";
-    } else if (typeof raw === "object") {
-      key = "[object]";
-    } else {
-      key = String(raw);
+    if (raw === undefined || raw === null) missing.push(s);
+    else if (typeof raw === "object") objects.push(s);
+    else {
+      const key = String(raw);
+      const group = byValue.get(key);
+      if (group) group.push(s);
+      else byValue.set(key, [s]);
     }
-
-    let group = groups.get(key);
-    if (!group) {
-      group = [];
-      groups.set(key, group);
-    }
-    group.push(s);
   }
 
-  // Convert to MetadataGroup and sort by count desc
-  const allGroups: MetadataGroup[] = [];
-  for (const [value, groupSessions] of groups) {
-    allGroups.push(aggregateGroup(value, groupSessions, value === "No value" || value === "[object]"));
-  }
-  allGroups.sort((a, b) => b.count - a.count);
+  const ranked = [...byValue].sort((a, b) => b[1].length - a[1].length);
+  const other = ranked.slice(topN).flatMap(([, group]) => group);
 
-  // Apply top N + "Other" bucketing
-  if (allGroups.length <= topN) return sortSpecialLast(allGroups);
-
-  const top = allGroups.slice(0, topN);
-
-  // Merge the rest into "Other"
-  const rest = allGroups.slice(topN);
-  const otherCount = rest.reduce((sum, g) => sum + g.count, 0);
-  const otherDurations = rest.filter((g) => g.avgDurationSec !== null);
-  const otherAvgDur =
-    otherDurations.length > 0
-      ? otherDurations.reduce((sum, g) => sum + g.avgDurationSec! * g.count, 0) /
-        otherDurations.reduce((sum, g) => sum + g.count, 0)
-      : null;
-  const otherErrors = rest.reduce((sum, g) => sum + g.errorRate * g.count, 0);
-  const otherProxy = rest.reduce((sum, g) => sum + g.avgProxyBytes * g.count, 0);
-
-  top.push({
-    value: "Other",
-    count: otherCount,
-    avgDurationSec: otherAvgDur,
-    errorRate: otherCount > 0 ? otherErrors / otherCount : 0,
-    avgProxyBytes: otherCount > 0 ? otherProxy / otherCount : 0,
-    isSpecial: true,
-  });
-
-  return sortSpecialLast(top);
+  return [
+    ...ranked.slice(0, topN).map(([value, group]) => aggregateGroup(value, group, false)),
+    ...([["(other)", other], ["(object)", objects], ["(no value)", missing]] as const)
+      .filter(([, group]) => group.length > 0)
+      .map(([label, group]) => aggregateGroup(label, group, true)),
+  ];
 }
 
 function aggregateGroup(value: string, sessions: Session[], isSpecial: boolean): MetadataGroup {
   const count = sessions.length;
-
-  const durations = sessions.map(sessionDurationSec).filter((d): d is number => d !== null);
-  const avgDurationSec =
-    durations.length > 0 ? durations.reduce((a, b) => a + b, 0) / durations.length : null;
-
-  const errorCount = sessions.filter((s) => s.status === "ERROR").length;
-  const errorRate = count > 0 ? errorCount / count : 0;
-
-  const avgProxyBytes =
-    count > 0 ? sessions.reduce((sum, s) => sum + s.proxyBytes, 0) / count : 0;
-
-  return { value, count, avgDurationSec, errorRate, avgProxyBytes, isSpecial };
-}
-
-function sortSpecialLast(groups: MetadataGroup[]): MetadataGroup[] {
-  const normal = groups.filter((g) => !g.isSpecial);
-  const special = groups.filter((g) => g.isSpecial);
-  return [...normal, ...special];
+  return {
+    id: `${isSpecial ? "special" : "value"}:${value}`,
+    value,
+    count,
+    avgDurationSec: averageDuration(sessions),
+    errorRate: sessions.filter((s) => s.status === "ERROR").length / count,
+    avgProxyBytes: sessions.reduce((sum, s) => sum + (s.proxyBytes ?? 0), 0) / count,
+    isSpecial,
+  };
 }
 
 // ── Concurrency over time ─────────────────────────────────────────
@@ -299,12 +267,14 @@ export function computeConcurrency(sessions: Session[]): ConcurrencyResult {
   // Phase 1: Build events
   const now = Date.now();
   const events: Array<{ time: number; delta: number }> = [];
+  let totalSessionMs = 0;
 
   for (const s of sessions) {
     if (!s.startedAt) continue;
     const startMs = new Date(s.startedAt).getTime();
     const endMs = s.endedAt ? new Date(s.endedAt).getTime() : now;
     if (endMs <= startMs) continue;
+    totalSessionMs += endMs - startMs;
     events.push({ time: startMs, delta: 1 });
     events.push({ time: endMs, delta: -1 });
   }
@@ -331,7 +301,6 @@ export function computeConcurrency(sessions: Session[]): ConcurrencyResult {
   let carry = 0;
   let overallPeak = 0;
   let overallPeakMinuteIdx = 0;
-  let peakSum = 0;
 
   for (let i = 0; i < totalMinutes; i++) {
     const bucketStart = rangeStart + i * 60_000;
@@ -347,7 +316,6 @@ export function computeConcurrency(sessions: Session[]): ConcurrencyResult {
     }
 
     minutePeaks[i] = peak;
-    peakSum += peak;
 
     if (peak > overallPeak) {
       overallPeak = peak;
@@ -355,7 +323,8 @@ export function computeConcurrency(sessions: Session[]): ConcurrencyResult {
     }
   }
 
-  const avgConcurrency = peakSum / totalMinutes;
+  const avgConcurrency =
+    totalSessionMs / (changePoints[changePoints.length - 1].time - changePoints[0].time);
   const peakTimeMs = rangeStart + overallPeakMinuteIdx * 60_000;
 
   // Phase 4: Downsample for rendering
@@ -385,6 +354,23 @@ export function computeConcurrency(sessions: Session[]): ConcurrencyResult {
       peakTime: new Date(peakTimeMs).toISOString(),
       granularity,
     },
-    rawMinutePeaks: Array.from(minutePeaks),
   };
+}
+
+// ── Arrivals (input for frequency analysis) ───────────────────────
+
+const MAX_ARRIVAL_MINUTES = 90 * 1440;
+
+/** Sessions created in each minute, over at most the latest 90 days. */
+export function computeArrivalsPerMinute(sessions: Session[]): number[] {
+  if (sessions.length === 0) return [];
+  const minutes = sessions.map((s) => Math.floor(new Date(s.createdAt).getTime() / 60_000));
+  const last = minutes.reduce((a, b) => Math.max(a, b));
+  const first = Math.max(
+    minutes.reduce((a, b) => Math.min(a, b)),
+    last - MAX_ARRIVAL_MINUTES + 1,
+  );
+  const arrivals = new Array<number>(last - first + 1).fill(0);
+  for (const m of minutes) if (m >= first) arrivals[m - first]++;
+  return arrivals;
 }

@@ -1,16 +1,15 @@
 import {
   flexRender,
   getCoreRowModel,
-  getFilteredRowModel,
   getPaginationRowModel,
   getSortedRowModel,
   useReactTable,
+  type Column,
   type ColumnDef,
-  type ColumnFiltersState,
   type SortingState,
   type Table as ReactTable,
 } from "@tanstack/react-table";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
 import {
   Table,
@@ -22,7 +21,12 @@ import {
 } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import type { PropertyFilters } from "@/lib/property-filters";
+
+function ariaSort<T>(column: Column<T>): "ascending" | "descending" | "none" | undefined {
+  if (!column.getCanSort()) return undefined;
+  const sorted = column.getIsSorted();
+  return sorted ? (sorted === "asc" ? "ascending" : "descending") : "none";
+}
 
 function getPageNumbers(current: number, total: number): (number | "…")[] {
   if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
@@ -38,10 +42,10 @@ function Pagination<T>({ table }: { table: ReactTable<T> }) {
   const pages = getPageNumbers(current, total);
   return (
     <div className="flex items-center gap-1">
-      <Button variant="outline" size="icon" className="size-8" onClick={() => table.setPageIndex(0)} disabled={!table.getCanPreviousPage()}>
+      <Button variant="outline" size="icon" className="size-8" aria-label="First page" onClick={() => table.setPageIndex(0)} disabled={!table.getCanPreviousPage()}>
         <ChevronsLeft className="size-4" />
       </Button>
-      <Button variant="outline" size="icon" className="size-8" onClick={() => table.previousPage()} disabled={!table.getCanPreviousPage()}>
+      <Button variant="outline" size="icon" className="size-8" aria-label="Previous page" onClick={() => table.previousPage()} disabled={!table.getCanPreviousPage()}>
         <ChevronLeft className="size-4" />
       </Button>
       {pages.map((p, i) =>
@@ -53,119 +57,50 @@ function Pagination<T>({ table }: { table: ReactTable<T> }) {
             variant={p === current ? "default" : "outline"}
             size="icon"
             className="size-8 text-xs"
+            aria-label={`Page ${p}`}
+            aria-current={p === current ? "page" : undefined}
             onClick={() => table.setPageIndex((p as number) - 1)}
           >
             {p}
           </Button>
         )
       )}
-      <Button variant="outline" size="icon" className="size-8" onClick={() => table.nextPage()} disabled={!table.getCanNextPage()}>
+      <Button variant="outline" size="icon" className="size-8" aria-label="Next page" onClick={() => table.nextPage()} disabled={!table.getCanNextPage()}>
         <ChevronRight className="size-4" />
       </Button>
-      <Button variant="outline" size="icon" className="size-8" onClick={() => table.setPageIndex(total - 1)} disabled={!table.getCanNextPage()}>
+      <Button variant="outline" size="icon" className="size-8" aria-label="Last page" onClick={() => table.setPageIndex(total - 1)} disabled={!table.getCanNextPage()}>
         <ChevronsRight className="size-4" />
       </Button>
     </div>
   );
 }
 
-const PROPERTY_FILTER_COLUMNS = [
-  "createdAt",
-  "duration",
-  "region",
-  "proxyBytes",
-] as const;
-
 interface SessionTableProps<TData, TValue> {
   columns: ColumnDef<TData, TValue>[];
   data: TData[];
+  /** How many rows there were before filtering. */
+  total: number;
   onRowClick?: (row: TData) => void;
-  statusFilter?: string;
-  propertyFilters?: PropertyFilters;
 }
 
 export function SessionTable<TData, TValue>({
   columns,
   data,
+  total,
   onRowClick,
-  statusFilter,
-  propertyFilters,
 }: SessionTableProps<TData, TValue>) {
   const [sorting, setSorting] = useState<SortingState>([
     { id: "createdAt", desc: true },
   ]);
-  const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
-
-  useEffect(() => {
-    setColumnFilters((prev) => {
-      const without = prev.filter((f) => f.id !== "status");
-      if (statusFilter && statusFilter !== "ALL") {
-        return [...without, { id: "status", value: statusFilter }];
-      }
-      return without;
-    });
-  }, [statusFilter]);
-
-  useEffect(() => {
-    setColumnFilters((prev) => {
-      const without = prev.filter(
-        (f) => !PROPERTY_FILTER_COLUMNS.includes(f.id as typeof PROPERTY_FILTER_COLUMNS[number]),
-      );
-      if (!propertyFilters) return without;
-
-      const next = [...without];
-
-      if (propertyFilters.createdAfter || propertyFilters.createdBefore) {
-        next.push({
-          id: "createdAt",
-          value: {
-            after: propertyFilters.createdAfter,
-            before: propertyFilters.createdBefore,
-          },
-        });
-      }
-
-      if (propertyFilters.durationMin != null || propertyFilters.durationMax != null) {
-        next.push({
-          id: "duration",
-          value: {
-            min: propertyFilters.durationMin,
-            max: propertyFilters.durationMax,
-          },
-        });
-      }
-
-      if (propertyFilters.regions && propertyFilters.regions.length > 0) {
-        next.push({ id: "region", value: propertyFilters.regions });
-      }
-
-      if (propertyFilters.proxyBytesMin != null || propertyFilters.proxyBytesMax != null) {
-        next.push({
-          id: "proxyBytes",
-          value: {
-            min: propertyFilters.proxyBytesMin,
-            max: propertyFilters.proxyBytesMax,
-          },
-        });
-      }
-
-      return next;
-    });
-  }, [propertyFilters]);
 
   const table = useReactTable({
     data,
     columns,
     onSortingChange: setSorting,
-    onColumnFiltersChange: setColumnFilters,
     getCoreRowModel: getCoreRowModel(),
     getPaginationRowModel: getPaginationRowModel(),
     getSortedRowModel: getSortedRowModel(),
-    getFilteredRowModel: getFilteredRowModel(),
-    state: {
-      sorting,
-      columnFilters,
-    },
+    state: { sorting },
     initialState: {
       pagination: { pageSize: 25 },
     },
@@ -179,7 +114,7 @@ export function SessionTable<TData, TValue>({
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow key={headerGroup.id}>
                 {headerGroup.headers.map((header) => (
-                  <TableHead key={header.id}>
+                  <TableHead key={header.id} aria-sort={ariaSort(header.column)}>
                     {header.isPlaceholder
                       ? null
                       : flexRender(
@@ -225,7 +160,7 @@ export function SessionTable<TData, TValue>({
 
       <div className="flex items-center justify-between py-4 shrink-0">
         <p className="text-sm text-muted-foreground">
-          {table.getFilteredRowModel().rows.length} of {data.length} sessions
+          {data.length} of {total} sessions
         </p>
         <Pagination table={table} />
       </div>

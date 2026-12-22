@@ -12,6 +12,14 @@ export interface StatusConfig {
 }
 
 export const STATUS_CONFIG: Record<SessionStatus, StatusConfig> = {
+  PENDING: {
+    label: "Pending",
+    badgeVariant: "outline",
+    className:
+      "bg-violet-500/15 text-violet-700 border-violet-300 dark:bg-violet-500/20 dark:text-violet-300 dark:border-violet-700",
+    accentClass: "bg-violet-500",
+    chartColor: "var(--chart-status-pending)",
+  },
   RUNNING: {
     label: "Running",
     badgeVariant: "default",
@@ -61,6 +69,7 @@ export function getStatusConfig(status: string): StatusConfig {
 /** Ordered list for status filter UI */
 export const STATUS_OPTIONS: Array<{ value: string; label: string }> = [
   { value: "ALL", label: "All Statuses" },
+  { value: "PENDING", label: STATUS_CONFIG.PENDING.label },
   { value: "RUNNING", label: STATUS_CONFIG.RUNNING.label },
   { value: "COMPLETED", label: STATUS_CONFIG.COMPLETED.label },
   { value: "ERROR", label: STATUS_CONFIG.ERROR.label },

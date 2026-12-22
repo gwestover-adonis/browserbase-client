@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 const PORT = 3002;
 const PROJECTS = ["development", "staging", "production"];
 const REGIONS = ["us-west-2", "us-east-1", "eu-central-1", "ap-southeast-1"];
-const STATUSES = ["COMPLETED", "COMPLETED", "COMPLETED", "ERROR", "TIMED_OUT", "RUNNING"];
+const STATUSES = ["COMPLETED", "COMPLETED", "COMPLETED", "ERROR", "TIMED_OUT", "RUNNING", "PENDING"];
 const ENVS = ["chromium", "firefox"];
 const WORKFLOWS = ["checkout-scrape", "price-monitor", "login-flow", "form-fill", "pdf-export", "crawl"];
 const TEAMS = ["growth", "platform", "data", "qa"];
@@ -32,7 +32,7 @@ function buildSessions(count = 130) {
     const created = new Date(createdMs);
 
     const status = pick(STATUSES);
-    const isRunning = status === "RUNNING";
+    const isRunning = status === "RUNNING" || status === "PENDING";
     const startedMs = createdMs + randInt(200, 1500);
     const durationSec =
       status === "TIMED_OUT" ? randInt(280, 320)
@@ -50,8 +50,6 @@ function buildSessions(count = 130) {
       expiresAt: new Date(createdMs + 3600000).toISOString(),
       status,
       proxyBytes: Math.floor(Math.pow(rng(), 2) * 90 * 1024 * 1024),
-      avgCpuUsage: Math.round(rng() * 90),
-      memoryUsage: Math.floor(rng() * 1500 * 1024 * 1024),
       keepAlive: rng() > 0.85,
       region: pick(REGIONS),
       userMetadata: {
@@ -75,12 +73,21 @@ function buildLogs(id) {
   const methods = ["Page.navigate", "Runtime.evaluate", "Network.requestWillBeSent",
     "DOM.querySelector", "Input.dispatchMouseEvent", "Page.captureScreenshot"];
   const base = Date.now() - 120000;
-  return Array.from({ length: 14 }, (_, i) => ({
-    timestamp: new Date(base + i * 4200).toISOString(),
-    method: methods[i % methods.length],
-    params: { sessionId: id, frameId: `frame_${i % 3}`, url: i % 3 === 0 ? "https://example.com/cart" : undefined },
-    result: { value: i % 2 === 0 ? "ok" : { status: 200 } },
-  }));
+  // Shape: https://docs.browserbase.com/reference/api/session-logs
+  return Array.from({ length: 14 }, (_, i) => {
+    const params = { frameId: `frame_${i % 3}`, url: i % 3 === 0 ? "https://example.com/cart" : undefined };
+    const result = { value: i % 2 === 0 ? "ok" : { status: 200 } };
+    const sentAt = base + i * 4200;
+    return {
+      method: methods[i % methods.length],
+      pageId: 1,
+      sessionId: id,
+      // The top-level timestamp is optional in the API, so leave it out sometimes.
+      ...(i % 2 === 0 ? { timestamp: sentAt } : {}),
+      request: { timestamp: sentAt, params, rawBody: JSON.stringify(params) },
+      response: { timestamp: sentAt + 35, result, rawBody: JSON.stringify(result) },
+    };
+  });
 }
 
 function json(res, status, body) {
@@ -100,6 +107,10 @@ createServer((req, res) => {
   if (p === "/api/health") return json(res, 200, { ok: true });
   if (p === "/api/projects") return json(res, 200, PROJECTS.map((name) => ({ name })));
 
+  if (p.startsWith("/api/sessions") && !PROJECTS.includes(req.headers["x-bb-project"])) {
+    return json(res, 400, { error: "Missing or unknown X-BB-Project header." });
+  }
+
   if (p === "/api/sessions") {
     const status = url.searchParams.get("status");
     const q = url.searchParams.get("q");
@@ -113,7 +124,7 @@ createServer((req, res) => {
           const path = [...brackets.matchAll(/\['([^']*)'\]/g)].map((m) => m[1]);
           let cur = s.userMetadata;
           for (const seg of path) cur = cur?.[seg];
-          return String(cur) === val;
+          return cur === val; // Browserbase only matches string values
         }),
       );
     }
@@ -134,4 +145,4 @@ createServer((req, res) => {
   }
 
   json(res, 404, { error: `no mock route for ${p}` });
-}).listen(PORT, () => console.log(`Mock Browserbase backend on http://localhost:${PORT}`));
+}).listen(PORT, "127.0.0.1", () => console.log(`Mock Browserbase backend on http://localhost:${PORT}`));

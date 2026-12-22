@@ -7,7 +7,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useTheme } from "@/lib/use-theme";
-import { useProject } from "@/lib/project-provider";
+import { useProject } from "@/lib/use-project";
 
 export function Header() {
   const { theme, setTheme } = useTheme();

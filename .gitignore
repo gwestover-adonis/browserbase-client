@@ -21,6 +21,9 @@ dist-ssr
 # Serena (local AI working state)
 .serena/
 
+# Tokensave (local code index)
+.tokensave/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

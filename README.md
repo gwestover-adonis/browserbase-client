@@ -4,7 +4,7 @@ A local web client for browsing and inspecting [Browserbase](https://www.browser
 
 ## Prerequisites
 
-- Node.js 18+
+- Node.js 20.19+ or 22.12+
 - A [Browserbase](https://www.browserbase.com/) account and API key
 
 ## Setup
@@ -43,10 +43,11 @@ This starts both the API proxy server (port 3002) and the Vite dev server (port 
 | `npm run dev:client` | Start only the Vite dev client |
 | `npm run build` | Type-check and build for production |
 | `npm run lint` | Run ESLint |
+| `npm test` | Run the unit tests |
 
 ## How it works
 
-The app runs a lightweight [Hono](https://hono.dev/) server that proxies requests to the Browserbase API, keeping your API key server-side. The React frontend talks only to the local proxy.
+The app runs a lightweight [Hono](https://hono.dev/) server that proxies requests to the Browserbase API, keeping your API key server-side. The server only accepts requests from your own machine. The React frontend talks only to the local proxy.
 
 ## License
 

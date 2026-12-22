@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RefreshCw, Search, TableProperties, BarChart3 } from "lucide-react";
 import { listSessions } from "@/lib/api";
 import type { Session, SessionsQueryParams } from "@/lib/types";
@@ -11,71 +11,89 @@ import { SessionFilters, type SessionFiltersHandle } from "./SessionFilters";
 import { SessionTable } from "./SessionTable";
 import { MetricsStrip } from "./MetricsStrip";
 import { columns } from "./columns";
-import type { PropertyFilters } from "@/lib/property-filters";
-import { defaultFilters } from "@/lib/property-filters";
+import { filterSessions } from "@/lib/filter-sessions";
+import { defaultFilters, type PropertyFilters } from "@/lib/property-filters";
 import { useMetadataSchema } from "@/lib/metadata-schema";
+import { cn } from "@/lib/utils";
 
 const SessionDetail = lazy(() => import("./SessionDetail").then((m) => ({ default: m.SessionDetail })));
 const AnalyticsDashboard = lazy(() =>
   import("@/components/analytics/AnalyticsDashboard").then((m) => ({ default: m.AnalyticsDashboard })),
 );
 
+/** Sessions together with the query that produced them, so they can't disagree. */
+interface LoadedSessions {
+  sessions: Session[];
+  query: SessionsQueryParams;
+}
+
+const NO_SESSIONS: Session[] = [];
+
 export function SessionsPage() {
-  const [sessions, setSessions] = useState<Session[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
+  const [loaded, setLoaded] = useState<LoadedSessions | null>(null);
+  const [requested, setRequested] = useState<SessionsQueryParams>({});
+  const [draftQuery, setDraftQuery] = useState<string | undefined>();
+  const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedSession, setSelectedSession] = useState<Session | null>(null);
-  const [statusFilter, setStatusFilter] = useState("ALL");
-  const [lastQuery, setLastQuery] = useState<SessionsQueryParams | undefined>();
+  const [detailOpen, setDetailOpen] = useState(false);
   const [propertyFilters, setPropertyFilters] = useState<PropertyFilters>(defaultFilters);
-  const [isStale, setIsStale] = useState(false);
   const [activeTab, setActiveTab] = useState("table");
-  const { keyPaths, valuesForKey } = useMetadataSchema(sessions);
   const filtersRef = useRef<SessionFiltersHandle>(null);
+  const inFlight = useRef<AbortController | null>(null);
 
-  const fetchSessions = useCallback(async (params?: SessionsQueryParams) => {
-    setIsLoading(true);
-    setError(null);
-    try {
-      const data = await listSessions(params);
-      setSessions(data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to fetch sessions");
-    } finally {
-      setIsLoading(false);
-    }
+  const load = useCallback((query: SessionsQueryParams) => {
+    // Only the latest request may update the page.
+    inFlight.current?.abort();
+    const controller = new AbortController();
+    inFlight.current = controller;
+
+    listSessions(query, controller.signal).then(
+      (sessions) => {
+        if (controller.signal.aborted) return;
+        setLoaded({ sessions, query });
+        setIsLoading(false);
+      },
+      (err) => {
+        if (controller.signal.aborted) return;
+        setError(err instanceof Error ? err.message : "Failed to fetch sessions");
+        setIsLoading(false);
+      },
+    );
   }, []);
 
   useEffect(() => {
-    fetchSessions();
-  }, [fetchSessions]);
+    load({});
+    return () => inFlight.current?.abort();
+  }, [load]);
 
-  function handleSearch(params: SessionsQueryParams) {
-    setStatusFilter(params.status ?? "ALL");
-    setLastQuery(params);
-    setIsStale(false);
-    fetchSessions(params);
+  function fetchSessions(query: SessionsQueryParams) {
+    setRequested(query);
+    setIsLoading(true);
+    setError(null);
+    load(query);
   }
 
-  function handleRefresh() {
-    fetchSessions(lastQuery);
-  }
+  const sessions = loaded?.sessions ?? NO_SESSIONS;
+  const statusFilter = loaded?.query.status ?? "ALL";
+  const metadataSchema = useMetadataSchema(sessions);
 
-  function handleBrush(range: { startDate: string; endDate: string } | null) {
-    if (!range) {
-      setPropertyFilters((prev) => ({
-        ...prev,
+  const visible = useMemo(
+    () => filterSessions(sessions, statusFilter, propertyFilters),
+    [sessions, statusFilter, propertyFilters],
+  );
+  // The volume chart's brush sets the date filter, so it must see every date.
+  const visibleAnyDate = useMemo(
+    () =>
+      filterSessions(sessions, statusFilter, {
+        ...propertyFilters,
         createdAfter: undefined,
         createdBefore: undefined,
-      }));
-    } else {
-      setPropertyFilters((prev) => ({
-        ...prev,
-        createdAfter: range.startDate,
-        createdBefore: range.endDate,
-      }));
-    }
-  }
+      }),
+    [sessions, statusFilter, propertyFilters],
+  );
+
+  const needsSearch = draftQuery !== requested.q || error !== null;
 
   return (
     <div className="h-full flex flex-col gap-4 overflow-hidden">
@@ -83,24 +101,24 @@ export function SessionsPage() {
         <div className="flex-1">
           <SessionFilters
             ref={filtersRef}
-            onSearch={handleSearch}
-            onServerFilterChange={() => setIsStale(true)}
+            requested={requested}
+            applied={loaded?.query}
+            onSearch={fetchSessions}
+            onDraftQueryChange={setDraftQuery}
             propertyFilters={propertyFilters}
             onPropertyFiltersChange={setPropertyFilters}
-            keyPaths={keyPaths}
-            valuesForKey={valuesForKey}
+            metadataSchema={metadataSchema}
           />
         </div>
         <div className="flex items-center gap-2">
           <Button
             onClick={() => filtersRef.current?.search()}
-            disabled={isLoading}
-            variant={isStale ? "default" : "outline"}
-            className={isStale ? "ring-2 ring-primary/40" : ""}
+            variant={needsSearch ? "default" : "outline"}
+            className={needsSearch ? "ring-2 ring-primary/40" : ""}
           >
             <Search className="mr-1.5 size-4" />
             Search
-            {isStale && <span className="ml-1.5 size-1.5 rounded-full bg-primary-foreground/70 inline-block" />}
+            {needsSearch && <span className="ml-1.5 size-1.5 rounded-full bg-primary-foreground/70 inline-block" />}
           </Button>
           <Tooltip>
             <TooltipTrigger
@@ -108,7 +126,8 @@ export function SessionsPage() {
                 <Button
                   variant="outline"
                   size="icon"
-                  onClick={handleRefresh}
+                  aria-label="Refresh"
+                  onClick={() => fetchSessions(requested)}
                   disabled={isLoading}
                 >
                   <RefreshCw className={`size-4 ${isLoading ? "animate-spin" : ""}`} />
@@ -121,23 +140,21 @@ export function SessionsPage() {
       </div>
 
       {error && (
-        <div className="rounded-lg border border-destructive/50 bg-destructive/10 p-4 text-sm text-destructive shrink-0">
+        <div role="alert" className="rounded-lg border border-destructive/50 bg-destructive/10 p-4 text-sm text-destructive shrink-0">
           {error}
+          {loaded && " Still showing the previous results."}
         </div>
       )}
 
-      {isLoading && sessions.length === 0 ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 text-muted-foreground">
-          <Spinner className="size-6" />
-          <span className="text-sm">Loading sessions...</span>
-        </div>
-      ) : (
-        <>
-          <MetricsStrip
-            sessions={sessions}
-            statusFilter={statusFilter}
-            propertyFilters={propertyFilters}
-          />
+      {loaded ? (
+        <div
+          aria-busy={isLoading}
+          className={cn(
+            "flex-1 min-h-0 flex flex-col gap-4 transition-opacity",
+            isLoading && "opacity-50",
+          )}
+        >
+          <MetricsStrip sessions={visible} />
           <Tabs value={activeTab} onValueChange={setActiveTab} className="flex-1 flex flex-col overflow-hidden min-h-0">
             <TabsList variant="line" className="shrink-0">
               <TabsTrigger value="table">
@@ -150,13 +167,16 @@ export function SessionsPage() {
               </TabsTrigger>
             </TabsList>
 
-            <TabsContent value="table" className="flex-1 overflow-hidden min-h-0">
+            {/* Kept mounted so sorting and page survive a visit to Analytics. */}
+            <TabsContent value="table" keepMounted className="flex-1 overflow-hidden min-h-0">
               <SessionTable
                 columns={columns}
-                data={sessions}
-                onRowClick={setSelectedSession}
-                statusFilter={statusFilter}
-                propertyFilters={propertyFilters}
+                data={visible}
+                total={sessions.length}
+                onRowClick={(session) => {
+                  setSelectedSession(session);
+                  setDetailOpen(true);
+                }}
               />
             </TabsContent>
 
@@ -164,24 +184,35 @@ export function SessionsPage() {
               <ScrollArea className="h-full overflow-hidden">
                 <Suspense fallback={<div className="flex justify-center p-8"><Spinner className="size-6" /></div>}>
                   <AnalyticsDashboard
-                    sessions={sessions}
-                    statusFilter={statusFilter}
-                    propertyFilters={propertyFilters}
-                    onBrush={handleBrush}
+                    sessions={visible}
+                    sessionsAnyDate={visibleAnyDate}
+                    dateRange={propertyFilters}
+                    onDateRangeChange={(range) =>
+                      setPropertyFilters((prev) => ({ ...prev, ...range }))
+                    }
                   />
                 </Suspense>
               </ScrollArea>
             </TabsContent>
           </Tabs>
-        </>
+        </div>
+      ) : (
+        isLoading && (
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 text-muted-foreground">
+            <Spinner className="size-6" />
+            <span className="text-sm">Loading sessions...</span>
+          </div>
+        )
       )}
 
       {selectedSession && (
         <Suspense fallback={null}>
           <SessionDetail
+            key={selectedSession.id}
             session={selectedSession}
-            open
-            onClose={() => setSelectedSession(null)}
+            open={detailOpen}
+            onClose={() => setDetailOpen(false)}
+            onClosed={() => setSelectedSession(null)}
           />
         </Suspense>
       )}

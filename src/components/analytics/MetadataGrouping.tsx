@@ -201,7 +201,7 @@ function GroupBarChart({ groups }: { groups: MetadataGroup[] }) {
             const originalIndex = groups.length - 1 - i;
             return (
               <Cell
-                key={entry.value}
+                key={entry.id}
                 fill={colorForGroup(entry, originalIndex)}
               />
             );
@@ -227,7 +227,7 @@ function GroupTable({ groups }: { groups: MetadataGroup[] }) {
         </TableHeader>
         <TableBody>
           {groups.map((g, i) => (
-            <TableRow key={g.value}>
+            <TableRow key={g.id}>
               <TableCell>
                 <div className="flex items-center gap-2">
                   <span

@@ -1,4 +1,4 @@
-import { useImperativeHandle, useState, type Ref } from "react";
+import { useImperativeHandle, useState, type ReactNode, type Ref } from "react";
 import { Bookmark, BookmarkCheck, ChevronDown, Code, Filter, LayoutGrid, Trash2, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Badge, badgeVariants } from "@/components/ui/badge";
@@ -6,22 +6,25 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
-import type { SessionStatus } from "@/lib/types";
+import type { SessionsQueryParams, SessionStatus } from "@/lib/types";
 import { MetadataQueryBuilder } from "./MetadataQueryBuilder";
 import { SessionPropertyFilters } from "./SessionPropertyFilters";
 import type { MetadataCondition } from "@/lib/metadata-query";
 import {
+  conditionError,
   createCondition,
   conditionsToQuery,
   queryToConditions,
 } from "@/lib/metadata-query";
 import type { PropertyFilters } from "@/lib/property-filters";
-import { defaultFilters, KNOWN_REGIONS } from "@/lib/property-filters";
+import { defaultFilters } from "@/lib/property-filters";
+import type { MetadataSchema } from "@/lib/metadata-schema";
 import { STATUS_OPTIONS, getStatusConfig } from "@/lib/status";
 import {
   getSavedViews,
   saveView,
   deleteSavedView,
+  viewFilters,
   type SavedView,
 } from "@/lib/saved-views";
 
@@ -31,12 +34,16 @@ export interface SessionFiltersHandle {
 
 interface SessionFiltersProps {
   ref?: Ref<SessionFiltersHandle>;
-  onSearch: (params: { status?: SessionStatus; q?: string }) => void;
-  onServerFilterChange?: () => void;
+  /** The latest query sent to the server. */
+  requested: SessionsQueryParams;
+  /** The query behind the sessions on screen; undefined until the first load. */
+  applied?: SessionsQueryParams;
+  onSearch: (params: SessionsQueryParams) => void;
+  /** Reports the metadata query as edited, before it is searched. */
+  onDraftQueryChange: (q: string | undefined) => void;
   propertyFilters: PropertyFilters;
   onPropertyFiltersChange: (filters: PropertyFilters) => void;
-  keyPaths: string[];
-  valuesForKey: (keyPath: string) => string[];
+  metadataSchema: MetadataSchema;
 }
 
 type QueryMode = "builder" | "raw";
@@ -72,15 +79,11 @@ function getActivePropertyPills(
     });
   }
 
-  if (
-    filters.regions != null &&
-    filters.regions.length > 0 &&
-    filters.regions.length < KNOWN_REGIONS.length
-  ) {
+  if (filters.regions != null) {
     pills.push({
       key: "region",
-      label: filters.regions.join(", "),
-      onRemove: (f) => ({ ...f, regions: [...KNOWN_REGIONS] }),
+      label: filters.regions.join(", ") || "No regions",
+      onRemove: (f) => ({ ...f, regions: undefined }),
     });
   }
 
@@ -95,38 +98,97 @@ function getActivePropertyPills(
   return pills;
 }
 
+function toQuery(
+  mode: QueryMode,
+  conditions: MetadataCondition[],
+  rawQuery: string,
+): string | undefined {
+  return (mode === "builder" ? conditionsToQuery(conditions) : rawQuery.trim()) || undefined;
+}
+
+/** A filter with a remove button. `pending` marks one the results don't reflect yet. */
+function FilterPill({
+  name,
+  pending = false,
+  className,
+  onRemove,
+  children,
+}: {
+  name: string;
+  pending?: boolean;
+  className?: string;
+  onRemove: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <span
+      title={pending ? "Not applied to these results yet" : undefined}
+      className={cn("flex items-center gap-1", className, pending && "border border-dashed border-current opacity-60")}
+    >
+      {children}
+      {pending && <span className="sr-only">(not applied yet)</span>}
+      <button
+        type="button"
+        aria-label={`Remove ${name} filter`}
+        className="hover:opacity-70"
+        onClick={onRemove}
+      >
+        <X className="size-2.5" />
+      </button>
+    </span>
+  );
+}
+
 export function SessionFilters({
   ref,
+  requested,
+  applied,
   onSearch,
-  onServerFilterChange,
+  onDraftQueryChange,
   propertyFilters,
   onPropertyFiltersChange,
-  keyPaths,
-  valuesForKey,
+  metadataSchema,
 }: SessionFiltersProps) {
   const [expanded, setExpanded] = useState(false);
-  const [status, setStatus] = useState("ALL");
   const [mode, setMode] = useState<QueryMode>("builder");
   const [conditions, setConditions] = useState<MetadataCondition[]>([
     createCondition(),
   ]);
   const [rawQuery, setRawQuery] = useState("");
+  const [builderBlocked, setBuilderBlocked] = useState(false);
   const [savedViews, setSavedViews] = useState<SavedView[]>(() => getSavedViews());
   const [saveViewName, setSaveViewName] = useState("");
+  const [viewError, setViewError] = useState<string | null>(null);
 
-  function getQueryString(): string | undefined {
-    if (mode === "builder") {
-      const q = conditionsToQuery(conditions);
-      return q || undefined;
-    }
-    return rawQuery.trim() || undefined;
+  const status = requested.status ?? "ALL";
+  const queryString = toQuery(mode, conditions, rawQuery);
+
+  /** Every edit to the metadata query goes through here. */
+  function editQuery(next: {
+    mode?: QueryMode;
+    conditions?: MetadataCondition[];
+    rawQuery?: string;
+  }): string | undefined {
+    const merged = { mode, conditions, rawQuery, ...next };
+    setMode(merged.mode);
+    setConditions(merged.conditions);
+    setRawQuery(merged.rawQuery);
+    setBuilderBlocked(false);
+    const q = toQuery(merged.mode, merged.conditions, merged.rawQuery);
+    onDraftQueryChange(q);
+    return q;
+  }
+
+  function clearQuery() {
+    editQuery({ conditions: [createCondition()], rawQuery: "" });
   }
 
   function handleSearch() {
-    onSearch({
-      status: status === "ALL" ? undefined : (status as SessionStatus),
-      q: getQueryString(),
-    });
+    if (mode === "builder" && conditions.some((c) => conditionError(c) !== null)) {
+      setExpanded(true); // the builder shows what is wrong
+      return;
+    }
+    onSearch({ status: requested.status, q: queryString });
   }
 
   useImperativeHandle(ref, () => ({ search: handleSearch }));
@@ -135,76 +197,73 @@ export function SessionFilters({
     if (e.key === "Enter") handleSearch();
   }
 
+  /** Status applies at once; a half-edited metadata query stays a draft. */
   function handleStatusChange(val: string) {
-    setStatus(val);
-    onServerFilterChange?.();
-  }
-
-  function handleConditionsChange(next: MetadataCondition[]) {
-    setConditions(next);
-    onServerFilterChange?.();
-  }
-
-  function handleRawQueryChange(val: string) {
-    setRawQuery(val);
-    onServerFilterChange?.();
+    onSearch({
+      status: val === "ALL" ? undefined : (val as SessionStatus),
+      q: requested.q,
+    });
   }
 
   function handleModeChange(newMode: string | null) {
-    if (newMode === null) return;
-    const nextMode = newMode as QueryMode;
-    if (nextMode === "raw" && mode === "builder") {
-      setRawQuery(conditionsToQuery(conditions));
-    } else if (nextMode === "builder" && mode === "raw") {
+    if (newMode === "raw") {
+      editQuery({ mode: "raw", rawQuery: conditionsToQuery(conditions) });
+    } else if (newMode === "builder") {
       const parsed = queryToConditions(rawQuery);
-      if (parsed !== null) {
-        setConditions(parsed.length > 0 ? parsed : [createCondition()]);
+      if (parsed === null) {
+        setBuilderBlocked(true); // switching would lose the query
+        return;
       }
+      editQuery({
+        mode: "builder",
+        conditions: parsed.length > 0 ? parsed : [createCondition()],
+      });
     }
-    setMode(nextMode);
   }
 
   function handleSaveView() {
     const name = saveViewName.trim();
     if (!name) return;
-    saveView(name, status, getQueryString(), propertyFilters);
+    try {
+      saveView(name, status, queryString, propertyFilters);
+      setSaveViewName("");
+      setViewError(null);
+    } catch {
+      setViewError("Couldn't save: browser storage is full or turned off.");
+    }
     setSavedViews(getSavedViews());
-    setSaveViewName("");
   }
 
   function handleLoadView(view: SavedView) {
-    setStatus(view.status);
-    if (view.q) {
-      const parsed = queryToConditions(view.q);
-      if (parsed !== null && parsed.length > 0) {
-        setConditions(parsed);
-        setMode("builder");
-      } else {
-        setRawQuery(view.q);
-        setMode("raw");
-      }
-    } else {
-      setConditions([createCondition()]);
-      setRawQuery("");
-    }
-    onPropertyFiltersChange(view.propertyFilters);
+    const parsed = queryToConditions(view.q ?? "");
+    const q =
+      parsed === null
+        ? editQuery({ mode: "raw", rawQuery: view.q })
+        : editQuery({
+            mode: "builder",
+            conditions: parsed.length > 0 ? parsed : [createCondition()],
+            rawQuery: "",
+          });
+    onPropertyFiltersChange(viewFilters(view));
     onSearch({
       status: view.status === "ALL" ? undefined : (view.status as SessionStatus),
-      q: view.q,
+      q,
     });
   }
 
   function handleDeleteView(id: string) {
-    deleteSavedView(id);
+    try {
+      deleteSavedView(id);
+      setViewError(null);
+    } catch {
+      setViewError("Couldn't delete: browser storage is turned off.");
+    }
     setSavedViews(getSavedViews());
   }
 
-  const queryString = getQueryString();
   const pills = getActivePropertyPills(propertyFilters);
-  const metadataActive = queryString != null;
-  const statusActive = status !== "ALL";
-  const statusCfg = statusActive ? getStatusConfig(status) : null;
-  const totalCount = pills.length + (metadataActive ? 1 : 0) + (statusActive ? 1 : 0);
+  const statusCfg = requested.status ? getStatusConfig(requested.status) : null;
+  const totalCount = pills.length + (queryString ? 1 : 0) + (statusCfg ? 1 : 0);
 
   return (
     <div className="space-y-2">
@@ -214,6 +273,7 @@ export function SessionFilters({
           variant="outline"
           size="sm"
           className="h-7 gap-1.5 text-xs"
+          aria-expanded={expanded}
           onClick={() => setExpanded((v) => !v)}
         >
           <Filter className="size-3" />
@@ -229,68 +289,44 @@ export function SessionFilters({
           />
         </Button>
 
-        {/* Active status pill */}
         {statusCfg && (
-          <span
+          <FilterPill
+            name="status"
+            pending={requested.status !== applied?.status}
             className={cn(
               badgeVariants({ variant: statusCfg.badgeVariant }),
-              "border flex items-center gap-1",
+              "border",
               statusCfg.className
             )}
+            onRemove={() => handleStatusChange("ALL")}
           >
             {statusCfg.label}
-            <button
-              type="button"
-              className="hover:opacity-70"
-              onClick={() => {
-                handleStatusChange("ALL");
-                onSearch({
-                  status: undefined,
-                  q: queryString,
-                });
-              }}
-            >
-              <X className="size-2.5" />
-            </button>
-          </span>
+          </FilterPill>
         )}
 
-        {/* Active metadata query pill */}
-        {metadataActive && queryString && (
-          <span className={cn(badgeVariants({ variant: "secondary" }), "flex items-center gap-1 font-mono text-xs")}>
+        {queryString && (
+          <FilterPill
+            name="metadata"
+            pending={queryString !== applied?.q}
+            className={cn(badgeVariants({ variant: "secondary" }), "font-mono text-xs")}
+            onRemove={() => {
+              clearQuery();
+              onSearch({ status: requested.status });
+            }}
+          >
             q:{queryString.slice(0, 30)}{queryString.length > 30 ? "…" : ""}
-            <button
-              type="button"
-              className="hover:opacity-70"
-              onClick={() => {
-                handleConditionsChange([createCondition()]);
-                handleRawQueryChange("");
-                onSearch({
-                  status: status === "ALL" ? undefined : (status as SessionStatus),
-                  q: undefined,
-                });
-              }}
-            >
-              <X className="size-2.5" />
-            </button>
-          </span>
+          </FilterPill>
         )}
 
-        {/* Active property filter pills */}
         {pills.map((pill) => (
-          <span
+          <FilterPill
             key={pill.key}
-            className={cn(badgeVariants({ variant: "secondary" }), "flex items-center gap-1")}
+            name={pill.key}
+            className={badgeVariants({ variant: "secondary" })}
+            onRemove={() => onPropertyFiltersChange(pill.onRemove(propertyFilters))}
           >
             {pill.label}
-            <button
-              type="button"
-              className="hover:opacity-70"
-              onClick={() => onPropertyFiltersChange(pill.onRemove(propertyFilters))}
-            >
-              <X className="size-2.5" />
-            </button>
-          </span>
+          </FilterPill>
         ))}
 
         {totalCount > 0 && (
@@ -299,9 +335,7 @@ export function SessionFilters({
             size="sm"
             className="h-7 gap-1 text-xs text-muted-foreground"
             onClick={() => {
-              handleStatusChange("ALL");
-              handleConditionsChange([createCondition()]);
-              handleRawQueryChange("");
+              clearQuery();
               onPropertyFiltersChange(defaultFilters());
               onSearch({});
             }}
@@ -344,7 +378,8 @@ export function SessionFilters({
                   </button>
                   <button
                     type="button"
-                    className="opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-destructive transition-opacity"
+                    aria-label={`Delete view ${view.name}`}
+                    className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-muted-foreground hover:text-destructive transition-opacity"
                     onClick={() => handleDeleteView(view.id)}
                   >
                     <Trash2 className="size-3" />
@@ -363,12 +398,14 @@ export function SessionFilters({
                   size="sm"
                   variant="outline"
                   className="h-7 px-2"
+                  aria-label="Save view"
                   onClick={handleSaveView}
                   disabled={!saveViewName.trim()}
                 >
                   <BookmarkCheck className="size-3" />
                 </Button>
               </div>
+              {viewError && <p role="alert" className="text-xs text-destructive">{viewError}</p>}
             </div>
           </PopoverContent>
         </Popover>
@@ -388,6 +425,7 @@ export function SessionFilters({
                   <button
                     key={opt.value}
                     type="button"
+                    aria-pressed={isActive}
                     onClick={() => handleStatusChange(opt.value)}
                     className={cn(
                       badgeVariants({ variant: isActive ? (cfg?.badgeVariant ?? "default") : "outline" }),
@@ -430,10 +468,9 @@ export function SessionFilters({
               <TabsContent value="builder">
                 <MetadataQueryBuilder
                   conditions={conditions}
-                  onChange={handleConditionsChange}
+                  onChange={(next) => editQuery({ conditions: next })}
                   onSearch={handleSearch}
-                  keyPaths={keyPaths}
-                  valuesForKey={valuesForKey}
+                  schema={metadataSchema}
                 />
               </TabsContent>
 
@@ -443,10 +480,15 @@ export function SessionFilters({
                     id="raw-query"
                     placeholder="user_metadata['key']:'value'"
                     value={rawQuery}
-                    onChange={(e) => handleRawQueryChange(e.target.value)}
+                    onChange={(e) => editQuery({ rawQuery: e.target.value })}
                     onKeyDown={handleKeyDown}
                     className="font-mono text-sm"
                   />
+                  {builderBlocked && (
+                    <p role="alert" className="text-xs text-destructive">
+                      The builder can't show this query, so it stays here. Change or clear it to switch.
+                    </p>
+                  )}
                   <p className="text-xs text-muted-foreground">
                     Example:{" "}
                     <code className="rounded bg-muted px-1 py-0.5">

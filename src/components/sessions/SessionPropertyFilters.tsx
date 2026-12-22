@@ -29,6 +29,7 @@ import {
   KNOWN_REGIONS,
   defaultFilters,
   isFiltersActive,
+  normalizeRegions,
 } from "@/lib/property-filters";
 
 interface SessionPropertyFiltersProps {
@@ -50,7 +51,7 @@ function bytesToDisplay(
   unit: ByteUnit,
 ): string {
   if (bytes == null) return "";
-  return String(Math.round(bytes / BYTE_MULTIPLIERS[unit]));
+  return String(bytes / BYTE_MULTIPLIERS[unit]);
 }
 
 function displayToBytes(
@@ -118,10 +119,7 @@ export function SessionPropertyFilters({
     filters.createdAfter != null || filters.createdBefore != null;
   const hasDuration =
     filters.durationMin != null || filters.durationMax != null;
-  const hasRegion =
-    filters.regions != null &&
-    filters.regions.length > 0 &&
-    filters.regions.length < KNOWN_REGIONS.length;
+  const hasRegion = filters.regions != null;
   const hasProxy =
     filters.proxyBytesMin != null || filters.proxyBytesMax != null;
 
@@ -259,7 +257,7 @@ export function SessionPropertyFilters({
           </p>
           <div className="space-y-2">
             {KNOWN_REGIONS.map((region) => {
-              const checked = filters.regions?.includes(region) ?? false;
+              const checked = filters.regions?.includes(region) ?? true;
               return (
                 <label
                   key={region}
@@ -272,7 +270,7 @@ export function SessionPropertyFilters({
                       const next = checked
                         ? current.filter((r) => r !== region)
                         : [...current, region];
-                      patch({ regions: next });
+                      patch({ regions: normalizeRegions(next) });
                     }}
                   />
                   <span className="font-mono text-xs">{region}</span>
@@ -284,7 +282,7 @@ export function SessionPropertyFilters({
             <Button
               variant="ghost"
               size="xs"
-              onClick={() => patch({ regions: [...KNOWN_REGIONS] })}
+              onClick={() => patch({ regions: undefined })}
               className="text-xs text-muted-foreground"
             >
               Select all
