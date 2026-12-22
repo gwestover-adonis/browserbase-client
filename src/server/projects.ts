@@ -26,10 +26,6 @@ export function getProjects(): Project[] {
   return Array.from(projectKeys.keys()).map((name) => ({ name }));
 }
 
-export function getApiKeyForProject(project: string): string {
-  const key = projectKeys.get(project.toLowerCase());
-  if (!key) {
-    throw new Error(`Unknown project: "${project}"`);
-  }
-  return key;
+export function getApiKeyForProject(project: string): string | undefined {
+  return projectKeys.get(project.toLowerCase());
 }

@@ -1,14 +1,7 @@
 import { useMemo } from "react";
 import type { Session } from "@/lib/types";
-import type { PropertyFilters } from "@/lib/property-filters";
-import { filterSessions } from "@/lib/filter-sessions";
-import { formatBytes, sessionDurationSec } from "@/lib/format";
-
-interface MetricsStripProps {
-  sessions: Session[];
-  statusFilter: string;
-  propertyFilters: PropertyFilters;
-}
+import { finishedDurations, median } from "@/lib/analytics";
+import { formatBytes, formatSeconds } from "@/lib/format";
 
 interface Metric {
   label: string;
@@ -16,46 +9,30 @@ interface Metric {
   sub?: string;
 }
 
-function computeMetrics(filtered: Session[]): Metric[] {
-  const total = filtered.length;
-  const errors = filtered.filter((s) => s.status === "ERROR").length;
-  const errorRate = total > 0 ? (errors / total) * 100 : 0;
-
-  const durations = filtered
-    .filter((s) => s.startedAt && s.endedAt)
-    .map((s) => sessionDurationSec(s)!)
-    .sort((a, b) => a - b);
-
-  let p50 = "-";
-  if (durations.length > 0) {
-    const val = durations[Math.floor(durations.length / 2)];
-    p50 = val < 60 ? `${val.toFixed(0)}s` : `${(val / 60).toFixed(1)}m`;
-  }
-
-  const totalProxy = filtered.reduce((sum, s) => sum + (s.proxyBytes ?? 0), 0);
+function computeMetrics(sessions: Session[]): Metric[] {
+  const total = sessions.length;
+  const errors = sessions.filter((s) => s.status === "ERROR").length;
+  const totalProxy = sessions.reduce((sum, s) => sum + (s.proxyBytes ?? 0), 0);
 
   return [
     { label: "Total", value: String(total) },
     {
       label: "Error rate",
-      value: total > 0 ? `${errorRate.toFixed(1)}%` : "—",
+      value: total > 0 ? `${((errors / total) * 100).toFixed(1)}%` : "—",
       sub: total > 0 ? `${errors} errors` : undefined,
     },
-    { label: "p50 duration", value: p50 },
-    { label: "Total proxy", value: totalProxy > 0 ? formatBytes(totalProxy) : "—" },
+    { label: "p50 duration", value: formatSeconds(median(finishedDurations(sessions))) },
+    { label: "Total proxy", value: formatBytes(totalProxy) },
   ];
 }
 
-export function MetricsStrip({ sessions, statusFilter, propertyFilters }: MetricsStripProps) {
-  const metrics = useMemo(
-    () => computeMetrics(filterSessions(sessions, statusFilter, propertyFilters)),
-    [sessions, statusFilter, propertyFilters],
-  );
+export function MetricsStrip({ sessions }: { sessions: Session[] }) {
+  const metrics = useMemo(() => computeMetrics(sessions), [sessions]);
 
   return (
     <div className="flex items-center gap-4 rounded-md border bg-muted/40 px-3 py-1.5 shrink-0 text-xs">
-      {metrics.map((m, i) => (
-        <span key={i} className="flex items-baseline gap-1.5">
+      {metrics.map((m) => (
+        <span key={m.label} className="flex items-baseline gap-1.5">
           <span className="text-muted-foreground">{m.label}</span>
           <span className="font-mono font-medium tabular-nums">{m.value}</span>
           {m.sub && (

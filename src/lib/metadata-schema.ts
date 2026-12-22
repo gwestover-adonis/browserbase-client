@@ -1,57 +1,54 @@
 import { useMemo } from "react";
 import type { Session } from "./types";
+import { joinKeyPath } from "./key-path";
 
-type MetadataSchema = Map<string, Set<string>>;
+export interface MetadataSchema {
+  /** Every key path seen, sorted. */
+  keyPaths: string[];
+  /** Observed string values, sorted. Browserbase can only query string values. */
+  valuesForKey: (keyPath: string) => string[];
+  /** True when the key was seen, but never with a string value. */
+  isUnqueryable: (keyPath: string) => boolean;
+}
 
 const MAX_DEPTH = 5;
 
 function walkObject(
   obj: Record<string, unknown>,
-  schema: MetadataSchema,
-  prefix: string,
-  depth: number,
+  schema: Map<string, Set<string>>,
+  prefix: string[],
 ) {
-  if (depth > MAX_DEPTH) return;
+  if (prefix.length > MAX_DEPTH) return;
 
   for (const [key, value] of Object.entries(obj)) {
-    const path = prefix ? `${prefix}.${key}` : key;
+    const segments = [...prefix, key];
 
     if (value !== null && typeof value === "object" && !Array.isArray(value)) {
-      walkObject(value as Record<string, unknown>, schema, path, depth + 1);
-    } else {
-      let set = schema.get(path);
-      if (!set) {
-        set = new Set();
-        schema.set(path, set);
-      }
-      set.add(String(value));
+      walkObject(value as Record<string, unknown>, schema, segments);
+      continue;
     }
+    const path = joinKeyPath(segments);
+    let strings = schema.get(path);
+    if (!strings) {
+      strings = new Set();
+      schema.set(path, strings);
+    }
+    if (typeof value === "string") strings.add(value);
   }
 }
 
-function extractMetadataSchema(sessions: Session[]): MetadataSchema {
-  const schema: MetadataSchema = new Map();
-
+export function buildMetadataSchema(sessions: Session[]): MetadataSchema {
+  const schema = new Map<string, Set<string>>();
   for (const session of sessions) {
-    if (!session.userMetadata) continue;
-    walkObject(session.userMetadata, schema, "", 0);
+    if (session.userMetadata) walkObject(session.userMetadata, schema, []);
   }
-
-  return schema;
+  return {
+    keyPaths: [...schema.keys()].sort(),
+    valuesForKey: (keyPath) => [...(schema.get(keyPath) ?? [])].sort(),
+    isUnqueryable: (keyPath) => schema.get(keyPath)?.size === 0,
+  };
 }
 
-export function useMetadataSchema(sessions: Session[]) {
-  return useMemo(() => {
-    const schema = extractMetadataSchema(sessions);
-
-    const keyPaths = [...schema.keys()].sort();
-
-    function valuesForKey(keyPath: string): string[] {
-      const set = schema.get(keyPath);
-      if (!set) return [];
-      return [...set].sort();
-    }
-
-    return { keyPaths, valuesForKey };
-  }, [sessions]);
+export function useMetadataSchema(sessions: Session[]): MetadataSchema {
+  return useMemo(() => buildMetadataSchema(sessions), [sessions]);
 }

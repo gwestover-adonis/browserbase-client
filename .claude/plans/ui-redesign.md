@@ -66,9 +66,9 @@ breaking sorting/pagination.
 
 ## Phase 3 — Ambitious features
 
-- [x] **3.1 Live RUNNING strip** — pinned row of in-flight sessions with elapsed
-      timers; polls `/api/sessions?status=RUNNING`. NOTE: meaningful only
-      against the real API; mock shows static RUNNING rows.
+- [ ] **3.1 Live RUNNING strip** — shipped in #7 as a Live tab polling
+      `/api/sessions?status=RUNNING` every 10s, then removed on purpose
+      (December 2026). Needs more design thought before it is built again.
 - [x] **3.2 Saved views** — persist filter combinations to localStorage,
       switchable from a dropdown. Builds on the `PropertyFilters` +
       metadata-query state in `SessionsPage`.
@@ -79,16 +79,15 @@ breaking sorting/pagination.
 - [x] **3.4 Time-range brush** on the volume chart that drives the global
       created-date filter (`PropertyFilters.createdAfter/Before`).
 
-**Verify:** each feature against mock for structure/layout; flag mock-vs-real
-gaps for 3.1 and 3.3 explicitly.
+**Verify:** each feature against mock for structure/layout; flag the
+mock-vs-real gap for 3.3 explicitly.
 
 ---
 
 ## Mock-vs-real gaps to remember
 
-- **3.1 Live RUNNING strip** and **3.3 Replay preview** need real Browserbase
-  behavior (live polling, CDP debugger). Build them to work against the real
-  API; only structure/layout is verifiable against the mock.
+- **3.3 Replay preview** needs a real CDP debugger; only structure/layout is
+  verifiable against the mock.
 
 ## Running with mock data
 
@@ -109,7 +108,7 @@ concurrency/FFT charts have signal). It supports `status` and `q`
 
 - Stay within the existing shadcn/ui + neutral palette aesthetic.
 - Two-layer filtering stays intact: server-side `q` (metadata) vs. client-side
-  `PropertyFilters`. Table and analytics must show the same subset
-  (`filter-sessions.ts` mirrors `columns.tsx`).
+  `PropertyFilters`. Table and analytics must show the same subset, so
+  `SessionsPage` runs `filterSessions` once and passes the result to both.
 - Strict TS, `noUnusedLocals/Parameters`; run `npm run build` + `npm run lint`
   before considering a phase done.

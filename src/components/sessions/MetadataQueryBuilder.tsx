@@ -14,7 +14,8 @@ import {
   ComboboxList,
 } from "@/components/ui/combobox";
 import type { MetadataCondition } from "@/lib/metadata-query";
-import { createCondition } from "@/lib/metadata-query";
+import { conditionError, createCondition } from "@/lib/metadata-query";
+import type { MetadataSchema } from "@/lib/metadata-schema";
 
 // Cap how many value suggestions render into the DOM. A metadata field can have
 // thousands of unique values (e.g. IDs); base-ui still filters the full list as
@@ -25,16 +26,14 @@ interface MetadataQueryBuilderProps {
   conditions: MetadataCondition[];
   onChange: (conditions: MetadataCondition[]) => void;
   onSearch: () => void;
-  keyPaths: string[];
-  valuesForKey: (keyPath: string) => string[];
+  schema: MetadataSchema;
 }
 
 export function MetadataQueryBuilder({
   conditions,
   onChange,
   onSearch,
-  keyPaths,
-  valuesForKey,
+  schema,
 }: MetadataQueryBuilderProps) {
   function updateCondition(
     id: string,
@@ -64,6 +63,7 @@ export function MetadataQueryBuilder({
             render={
               <button
                 type="button"
+                aria-label="Metadata filter help"
                 className="inline-flex text-muted-foreground hover:text-foreground"
               >
                 <HelpCircle className="size-3.5" />
@@ -78,6 +78,9 @@ export function MetadataQueryBuilder({
               <code className="font-mono">
                 {"user_metadata['order']['status']"}
               </code>
+              <br />
+              Write a dot inside a key name as{" "}
+              <code className="font-mono">{"app\\.name"}</code>.
             </p>
           </TooltipContent>
         </Tooltip>
@@ -90,8 +93,14 @@ export function MetadataQueryBuilder({
             condition={condition}
             index={idx}
             showSpacer={idx === 0 && conditions.length > 1}
-            keyPaths={keyPaths}
-            valueSuggestions={valuesForKey(condition.keyPath)}
+            keyPaths={schema.keyPaths}
+            valueSuggestions={schema.valuesForKey(condition.keyPath)}
+            error={conditionError(condition)}
+            hint={
+              schema.isUnqueryable(condition.keyPath)
+                ? "Browserbase only searches text values, and this key has none in the loaded sessions."
+                : null
+            }
             onUpdateKeyPath={(val) =>
               updateCondition(condition.id, "keyPath", val)
             }
@@ -123,6 +132,8 @@ function ConditionRow({
   showSpacer,
   keyPaths,
   valueSuggestions,
+  error,
+  hint,
   onUpdateKeyPath,
   onUpdateValue,
   onRemove,
@@ -133,6 +144,8 @@ function ConditionRow({
   showSpacer: boolean;
   keyPaths: string[];
   valueSuggestions: string[];
+  error: string | null;
+  hint: string | null;
   onUpdateKeyPath: (val: string) => void;
   onUpdateValue: (val: string) => void;
   onRemove: () => void;
@@ -152,83 +165,90 @@ function ConditionRow({
   const valuesTruncated = matchCount > MAX_VALUE_SUGGESTIONS;
 
   return (
-    <div className="flex items-center gap-2">
-      {index > 0 && (
-        <span className="w-8 shrink-0 text-center text-xs font-medium text-muted-foreground">
-          AND
-        </span>
+    <div className="space-y-1">
+      <div className="flex items-center gap-2">
+        {index > 0 && (
+          <span className="w-8 shrink-0 text-center text-xs font-medium text-muted-foreground">
+            AND
+          </span>
+        )}
+        {showSpacer && <span className="w-8 shrink-0" />}
+
+        <Combobox
+          items={keyPaths}
+          value={condition.keyPath || null}
+          onValueChange={(val) => onUpdateKeyPath(val ?? "")}
+          onInputValueChange={(inputVal) => onUpdateKeyPath(inputVal)}
+        >
+          <ComboboxInput
+            placeholder="key.path (e.g. env)"
+            onKeyDown={handleKeyDown}
+            className="flex-1 font-mono text-sm"
+            showTrigger={keyPaths.length > 0}
+          />
+          {keyPaths.length > 0 && (
+            <ComboboxContent>
+              <ComboboxEmpty>No matching keys.</ComboboxEmpty>
+              <ComboboxList>
+                {(item) => (
+                  <ComboboxItem key={item} value={item} className="font-mono text-sm">
+                    {item}
+                  </ComboboxItem>
+                )}
+              </ComboboxList>
+            </ComboboxContent>
+          )}
+        </Combobox>
+
+        <span className="shrink-0 text-xs text-muted-foreground">=</span>
+
+        <Combobox
+          items={valueSuggestions}
+          limit={MAX_VALUE_SUGGESTIONS}
+          value={condition.value || null}
+          onValueChange={(val) => onUpdateValue(val ?? "")}
+          onInputValueChange={(inputVal) => onUpdateValue(inputVal)}
+        >
+          <ComboboxInput
+            placeholder="value"
+            onKeyDown={handleKeyDown}
+            className="flex-1 font-mono text-sm"
+            showTrigger={valueSuggestions.length > 0}
+          />
+          {valueSuggestions.length > 0 && (
+            <ComboboxContent>
+              <ComboboxEmpty>No matching values.</ComboboxEmpty>
+              <ComboboxList>
+                {(item) => (
+                  <ComboboxItem key={item} value={item} className="font-mono text-sm">
+                    {item}
+                  </ComboboxItem>
+                )}
+              </ComboboxList>
+              {valuesTruncated && (
+                <div className="border-t border-border px-2 py-1.5 text-xs text-muted-foreground">
+                  Showing first {MAX_VALUE_SUGGESTIONS} of {matchCount}. Type to
+                  narrow.
+                </div>
+              )}
+            </ComboboxContent>
+          )}
+        </Combobox>
+
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          onClick={onRemove}
+          title="Remove condition"
+        >
+          <Trash2 className="size-3.5" />
+        </Button>
+      </div>
+      {(error ?? hint) && (
+        <p className={error ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
+          {error ?? hint}
+        </p>
       )}
-      {showSpacer && <span className="w-8 shrink-0" />}
-
-      <Combobox
-        items={keyPaths}
-        value={condition.keyPath || null}
-        onValueChange={(val) => onUpdateKeyPath(val ?? "")}
-        onInputValueChange={(inputVal) => onUpdateKeyPath(inputVal)}
-      >
-        <ComboboxInput
-          placeholder="key.path (e.g. env)"
-          onKeyDown={handleKeyDown}
-          className="flex-1 font-mono text-sm"
-          showTrigger={keyPaths.length > 0}
-        />
-        {keyPaths.length > 0 && (
-          <ComboboxContent>
-            <ComboboxEmpty>No matching keys.</ComboboxEmpty>
-            <ComboboxList>
-              {(item) => (
-                <ComboboxItem key={item} value={item} className="font-mono text-sm">
-                  {item}
-                </ComboboxItem>
-              )}
-            </ComboboxList>
-          </ComboboxContent>
-        )}
-      </Combobox>
-
-      <span className="shrink-0 text-xs text-muted-foreground">=</span>
-
-      <Combobox
-        items={valueSuggestions}
-        limit={MAX_VALUE_SUGGESTIONS}
-        value={condition.value || null}
-        onValueChange={(val) => onUpdateValue(val ?? "")}
-        onInputValueChange={(inputVal) => onUpdateValue(inputVal)}
-      >
-        <ComboboxInput
-          placeholder="value"
-          onKeyDown={handleKeyDown}
-          className="flex-1 font-mono text-sm"
-          showTrigger={valueSuggestions.length > 0}
-        />
-        {valueSuggestions.length > 0 && (
-          <ComboboxContent>
-            <ComboboxEmpty>No matching values.</ComboboxEmpty>
-            <ComboboxList>
-              {(item) => (
-                <ComboboxItem key={item} value={item} className="font-mono text-sm">
-                  {item}
-                </ComboboxItem>
-              )}
-            </ComboboxList>
-            {valuesTruncated && (
-              <div className="border-t border-border px-2 py-1.5 text-xs text-muted-foreground">
-                Showing first {MAX_VALUE_SUGGESTIONS} of {matchCount}. Type to
-                narrow.
-              </div>
-            )}
-          </ComboboxContent>
-        )}
-      </Combobox>
-
-      <Button
-        variant="ghost"
-        size="icon-xs"
-        onClick={onRemove}
-        title="Remove condition"
-      >
-        <Trash2 className="size-3.5" />
-      </Button>
     </div>
   );
 }

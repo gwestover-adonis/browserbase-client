@@ -1,57 +1,49 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { STORAGE_KEY, setSelectedProject } from "./project-state";
-
-export interface Project {
-  name: string;
-}
-
-interface ProjectContextValue {
-  projects: Project[];
-  selected: string | null;
-  setSelected: (name: string) => void;
-  isLoading: boolean;
-}
-
-const ProjectContext = createContext<ProjectContextValue | null>(null);
-
-export function useProject() {
-  const ctx = useContext(ProjectContext);
-  if (!ctx) throw new Error("useProject must be used within ProjectProvider");
-  return ctx;
-}
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { listProjects } from "./api";
+import { getSelectedProject, setSelectedProject } from "./project-state";
+import type { Project } from "./types";
+import { ProjectContext } from "./use-project";
 
 export function ProjectProvider({ children }: { children: ReactNode }) {
   const [projects, setProjects] = useState<Project[]>([]);
-  const [selected, setSelectedState] = useState<string | null>(
-    localStorage.getItem(STORAGE_KEY),
-  );
+  const [selected, setSelectedState] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    fetch("/api/projects")
-      .then((res) => res.json() as Promise<Project[]>)
-      .then((data) => {
-        setProjects(data);
-
-        const stored = localStorage.getItem(STORAGE_KEY);
-        const valid = data.some((p) => p.name === stored);
-        const initial = valid ? stored! : data[0]?.name ?? null;
-
-        if (initial) {
-          setSelectedState(initial);
-          setSelectedProject(initial);
-        }
-      })
-      .finally(() => setIsLoading(false));
+  const setSelected = useCallback((name: string) => {
+    setSelectedProject(name); // before rendering: api.ts reads it synchronously
+    setSelectedState(name);
   }, []);
 
-  function setSelected(name: string) {
-    setSelectedState(name);
-    setSelectedProject(name);
+  const load = useCallback(async () => {
+    try {
+      const data = await listProjects();
+      const stored = getSelectedProject();
+      const initial = data.find((p) => p.name === stored) ?? data[0];
+      setProjects(data);
+      if (initial) setSelected(initial.name);
+      else setError("The server has no projects configured.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load projects");
+    } finally {
+      setIsLoading(false);
+    }
+  }, [setSelected]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  function retry() {
+    setError(null);
+    setIsLoading(true);
+    load();
   }
 
   return (
-    <ProjectContext.Provider value={{ projects, selected, setSelected, isLoading }}>
+    <ProjectContext.Provider
+      value={{ projects, selected, setSelected, isLoading, error, retry }}
+    >
       {children}
     </ProjectContext.Provider>
   );

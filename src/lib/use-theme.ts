@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 
 type Theme = "light" | "dark" | "system";
 
@@ -13,11 +13,16 @@ function applyTheme(theme: Theme) {
   document.documentElement.classList.toggle("dark", resolved === "dark");
 }
 
-/** Snapshot of current dark class — for one-shot style picks (e.g. JsonView). */
-export function isDarkMode(): boolean {
-  return (
-    typeof document !== "undefined" &&
-    document.documentElement.classList.contains("dark")
+function subscribeToDarkClass(onChange: () => void) {
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.documentElement, { attributeFilter: ["class"] });
+  return () => observer.disconnect();
+}
+
+/** Whether the page is dark right now, for components that can't use CSS (JsonView). */
+export function useIsDark(): boolean {
+  return useSyncExternalStore(subscribeToDarkClass, () =>
+    document.documentElement.classList.contains("dark"),
   );
 }
 

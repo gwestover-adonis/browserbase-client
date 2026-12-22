@@ -1,4 +1,13 @@
-export type SessionStatus = "RUNNING" | "ERROR" | "TIMED_OUT" | "COMPLETED";
+export interface Project {
+  name: string;
+}
+
+export type SessionStatus =
+  | "PENDING"
+  | "RUNNING"
+  | "ERROR"
+  | "TIMED_OUT"
+  | "COMPLETED";
 
 export interface Session {
   id: string;
@@ -6,24 +15,30 @@ export interface Session {
   updatedAt: string;
   projectId: string;
   startedAt: string | null;
-  endedAt: string | null;
+  endedAt?: string | null;
   expiresAt: string | null;
   status: SessionStatus;
   proxyBytes: number;
-  avgCpuUsage: number;
-  memoryUsage: number;
   keepAlive: boolean;
   contextId?: string;
   region: string;
   userMetadata?: Record<string, unknown>;
 }
 
+/** https://docs.browserbase.com/reference/api/session-logs — timestamps are epoch ms. */
 export interface SessionLog {
-  timestamp: string;
-  method?: string;
-  params?: Record<string, unknown>;
-  result?: Record<string, unknown>;
-  [key: string]: unknown;
+  method: string;
+  timestamp?: number;
+  request?: {
+    timestamp?: number;
+    params?: Record<string, unknown>;
+    rawBody?: string;
+  };
+  response?: {
+    timestamp?: number;
+    result?: Record<string, unknown>;
+    rawBody?: string;
+  };
 }
 
 export interface SessionDebugInfo {

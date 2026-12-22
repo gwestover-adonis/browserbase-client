@@ -1,3 +1,5 @@
+import { joinKeyPath, splitKeyPath } from "./key-path";
+
 export interface MetadataCondition {
   id: string;
   keyPath: string;
@@ -16,11 +18,19 @@ export function createCondition(
  * the Browserbase bracket notation: ['order']['status']
  */
 function keyPathToBrackets(keyPath: string): string {
-  return keyPath
-    .split(".")
-    .filter(Boolean)
+  return splitKeyPath(keyPath)
     .map((segment) => `['${segment}']`)
     .join("");
+}
+
+/**
+ * Why a condition can't be sent, or null. Browserbase documents no way to escape
+ * a quote inside a query, so one would end the string early.
+ */
+export function conditionError(c: MetadataCondition): string | null {
+  return c.keyPath.includes("'") || c.value.includes("'")
+    ? "Browserbase queries can't contain a single quote (')."
+    : null;
 }
 
 /**
@@ -28,15 +38,17 @@ function keyPathToBrackets(keyPath: string): string {
  *   user_metadata['order']['status']:'shipped'
  */
 function conditionToQuery(c: MetadataCondition): string | null {
-  const key = c.keyPath.trim();
+  const key = keyPathToBrackets(c.keyPath.trim());
   const val = c.value.trim();
   if (!key || !val) return null;
-  return `user_metadata${keyPathToBrackets(key)}:'${val}'`;
+  return `user_metadata${key}:'${val}'`;
 }
 
 /**
  * Builds the full `q` parameter value from an array of conditions.
- * Multiple conditions are space-separated (AND semantics per the BB API).
+ * Multiple conditions are space-separated, meant as AND, but the live API does not
+ * support that: it returns no sessions, even when each condition matches alone
+ * (checked 2026-12-22). Nested keys are undocumented and not checked.
  */
 export function conditionsToQuery(conditions: MetadataCondition[]): string {
   return conditions
@@ -69,9 +81,9 @@ export function queryToConditions(
 
     const bracketStr = match[1];
     const value = match[2];
-    const keyPath = [...bracketStr.matchAll(/\['([^']*)'\]/g)]
-      .map((m) => m[1])
-      .join(".");
+    const keyPath = joinKeyPath(
+      [...bracketStr.matchAll(/\['([^']*)'\]/g)].map((m) => m[1]),
+    );
 
     conditions.push(createCondition(keyPath, value));
   }

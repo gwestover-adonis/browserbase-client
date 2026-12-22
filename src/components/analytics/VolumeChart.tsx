@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import {
   BarChart,
   Bar,
@@ -15,41 +15,45 @@ import type { VolumeDataPoint } from "@/lib/analytics";
 import { STATUS_CONFIG } from "@/lib/status";
 import { formatDateLabel } from "@/lib/format";
 
-interface BrushRange {
-  startDate: string;
-  endDate: string;
+/** Local days, inclusive; an undefined side is open. */
+export interface DateRange {
+  createdAfter?: string;
+  createdBefore?: string;
 }
 
 interface VolumeChartProps {
+  /** Every day, not just those in `range`: the brush needs somewhere to go. */
   data: VolumeDataPoint[];
-  onBrush?: (range: BrushRange | null) => void;
+  range: DateRange;
+  onRangeChange: (range: DateRange) => void;
 }
 
-export function VolumeChart({ data, onBrush }: VolumeChartProps) {
-  // Track whether the user has interacted with the brush so we don't fire
-  // onBrush on the initial render (Recharts calls onChange immediately at
-  // full extent, which would wipe the default 7-day filter).
-  const brushTouched = useRef(false);
+const COMMIT_DELAY_MS = 150;
 
-  function handleBrushChange(brushData: { startIndex?: number; endIndex?: number }) {
-    if (!onBrush) return;
-    const { startIndex, endIndex } = brushData;
-    if (startIndex == null || endIndex == null) return;
+export function VolumeChart({ data, range, onRangeChange }: VolumeChartProps) {
+  const commitTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(commitTimer.current), []);
 
-    if (!brushTouched.current) {
-      brushTouched.current = true;
-      // If the first interaction lands at full extent, it's still the
-      // Recharts initialization — ignore it.
-      if (startIndex === 0 && endIndex === data.length - 1) return;
-    }
+  const { createdAfter, createdBefore } = range;
+  const startIndex = data.findIndex((p) => !createdAfter || p.date >= createdAfter);
+  const endIndex = data.findLastIndex((p) => !createdBefore || p.date <= createdBefore);
+  const isEmpty = startIndex === -1 || endIndex === -1 || startIndex > endIndex;
 
-    if (startIndex === 0 && endIndex === data.length - 1) {
-      onBrush(null);
-      return;
-    }
-    onBrush({ startDate: data[startIndex].date, endDate: data[endIndex].date });
+  // The brush reports every step of a drag; refilter once it settles.
+  function handleBrushChange(next: { startIndex?: number; endIndex?: number }) {
+    clearTimeout(commitTimer.current);
+    const { startIndex: start, endIndex: end } = next;
+    if (start == null || end == null) return;
+    if (start === startIndex && end === endIndex) return;
+    commitTimer.current = setTimeout(() => {
+      onRangeChange({
+        createdAfter: start === 0 ? undefined : data[start].date,
+        createdBefore: end === data.length - 1 ? undefined : data[end].date,
+      });
+    }, COMMIT_DELAY_MS);
   }
-  if (data.length === 0) {
+
+  if (isEmpty) {
     return (
       <Card>
         <CardHeader>
@@ -70,7 +74,7 @@ export function VolumeChart({ data, onBrush }: VolumeChartProps) {
         <CardTitle>Session Volume</CardTitle>
       </CardHeader>
       <CardContent>
-        <ResponsiveContainer width="100%" height={onBrush ? 290 : 260}>
+        <ResponsiveContainer width="100%" height={290}>
           <BarChart data={data} margin={{ top: 0, right: 0, left: -20, bottom: 0 }}>
             <CartesianGrid strokeDasharray="3 3" className="stroke-border" />
             <XAxis
@@ -100,20 +104,21 @@ export function VolumeChart({ data, onBrush }: VolumeChartProps) {
               iconSize={10}
               wrapperStyle={{ fontSize: "0.75rem" }}
             />
+            <Bar dataKey="PENDING" stackId="a" fill={STATUS_CONFIG.PENDING.chartColor} name="Pending" />
             <Bar dataKey="COMPLETED" stackId="a" fill={STATUS_CONFIG.COMPLETED.chartColor} name="Completed" />
             <Bar dataKey="RUNNING" stackId="a" fill={STATUS_CONFIG.RUNNING.chartColor} name="Running" />
             <Bar dataKey="TIMED_OUT" stackId="a" fill={STATUS_CONFIG.TIMED_OUT.chartColor} name="Timed Out" />
             <Bar dataKey="ERROR" stackId="a" fill={STATUS_CONFIG.ERROR.chartColor} name="Error" radius={[2, 2, 0, 0]} />
-            {onBrush && (
-              <Brush
-                dataKey="date"
-                height={20}
-                tickFormatter={formatDateLabel}
-                onChange={handleBrushChange}
-                fill="var(--muted)"
-                stroke="var(--border)"
-              />
-            )}
+            <Brush
+              dataKey="date"
+              height={20}
+              startIndex={startIndex}
+              endIndex={endIndex}
+              tickFormatter={formatDateLabel}
+              onChange={handleBrushChange}
+              fill="var(--muted)"
+              stroke="var(--border)"
+            />
           </BarChart>
         </ResponsiveContainer>
       </CardContent>

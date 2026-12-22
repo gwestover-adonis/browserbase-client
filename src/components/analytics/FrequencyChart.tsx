@@ -75,7 +75,7 @@ export function FrequencyChart({ analysis }: FrequencyChartProps) {
         </CardHeader>
         <CardContent>
           <div className="flex h-48 items-center justify-center text-sm text-muted-foreground">
-            No periodic patterns detected
+            No repeating pattern in when sessions start
           </div>
         </CardContent>
       </Card>
@@ -98,7 +98,6 @@ export function FrequencyChart({ analysis }: FrequencyChartProps) {
                 <span key={p.rank}>
                   #{p.rank}:{" "}
                   <strong className="text-[var(--chart-frequency-peak)]">{p.periodLabel}</strong>
-                  <span className="ml-1">({(p.power * 100).toFixed(0)}%)</span>
                 </span>
               ))}
             </div>

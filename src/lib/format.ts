@@ -1,9 +1,11 @@
 import type { Session } from "./types";
+import { localMidnight } from "./dates";
 
 export function formatBytes(bytes: number): string {
   if (bytes === 0) return "—";
-  const units = ["B", "KB", "MB", "GB"];
-  const i = Math.floor(Math.log(bytes) / Math.log(1024));
+  const units = ["B", "KB", "MB", "GB", "TB", "PB"];
+  const exponent = Math.floor(Math.log(bytes) / Math.log(1024));
+  const i = Math.min(Math.max(exponent, 0), units.length - 1);
   const value = bytes / Math.pow(1024, i);
   return `${value.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
 }
@@ -18,6 +20,16 @@ export function sessionDurationSec(
   return (end - start) / 1000;
 }
 
+/**
+ * Final duration, or null while a session is still in flight. Averages, medians
+ * and histograms use this so an unfinished session can't skew them.
+ */
+export function finishedDurationSec(
+  s: Pick<Session, "startedAt" | "endedAt">,
+): number | null {
+  return s.endedAt ? sessionDurationSec(s) : null;
+}
+
 /** Humanize a duration already expressed in seconds (analytics averages, etc.). */
 export function formatSeconds(sec: number | null): string {
   if (sec === null) return "-";
@@ -28,7 +40,7 @@ export function formatSeconds(sec: number | null): string {
   return `${(min / 60).toFixed(1)}h`;
 }
 
-export function formatDuration(startedAt: string | null, endedAt: string | null): string {
+export function formatDuration(startedAt: string | null, endedAt?: string | null): string {
   if (!startedAt) return "-";
   const start = new Date(startedAt).getTime();
   const end = endedAt ? new Date(endedAt).getTime() : Date.now();
@@ -48,7 +60,7 @@ export function formatDuration(startedAt: string | null, endedAt: string | null)
   return `${hours}h ${mins}m ${secs}s`;
 }
 
-export function formatTimestamp(iso: string | null): string {
+export function formatTimestamp(iso?: string | null): string {
   if (!iso) return "-";
   return new Date(iso).toLocaleString();
 }
@@ -72,23 +84,17 @@ export function formatRelativeTime(iso: string | null): string {
   return date.toLocaleDateString();
 }
 
-export function formatLogTime(ts: string): string {
-  try {
-    return new Date(ts).toLocaleTimeString(undefined, {
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      fractionalSecondDigits: 3,
-    });
-  } catch {
-    return ts;
-  }
+export function formatLogTime(epochMs: number): string {
+  return new Date(epochMs).toLocaleTimeString(undefined, {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    fractionalSecondDigits: 3,
+  });
 }
 
-export function formatDateLabel(date: string): string {
-  if (date.includes("W")) return date.split("-").slice(1).join("-");
-  const d = new Date(date + "T00:00:00");
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+export function formatDateLabel(day: string): string {
+  return localMidnight(day).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
 export function formatPeakTime(iso: string | null): string {
