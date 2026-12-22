@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import type { Session } from "./types";
 
-export type MetadataSchema = Map<string, Set<string>>;
+type MetadataSchema = Map<string, Set<string>>;
 
 const MAX_DEPTH = 5;
 
@@ -29,7 +29,7 @@ function walkObject(
   }
 }
 
-export function extractMetadataSchema(sessions: Session[]): MetadataSchema {
+function extractMetadataSchema(sessions: Session[]): MetadataSchema {
   const schema: MetadataSchema = new Map();
 
   for (const session of sessions) {

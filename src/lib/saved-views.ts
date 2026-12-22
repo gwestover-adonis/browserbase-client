@@ -1,4 +1,3 @@
-import type { SessionStatus } from "./types";
 import type { PropertyFilters } from "./property-filters";
 
 export interface SavedView {
@@ -59,5 +58,3 @@ export function deleteSavedView(id: string): void {
   state.views = state.views.filter((v) => v.id !== id);
   save(state);
 }
-
-export type { SessionStatus };

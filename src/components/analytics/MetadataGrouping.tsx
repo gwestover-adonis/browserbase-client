@@ -43,7 +43,7 @@ import {
 import type { Session } from "@/lib/types";
 import { useMetadataSchema } from "@/lib/metadata-schema";
 import { computeMetadataGroups, type MetadataGroup } from "@/lib/analytics";
-import { formatBytes } from "@/lib/format";
+import { formatBytes, formatSeconds } from "@/lib/format";
 import { getGroupColor, SPECIAL_GROUP_COLOR } from "./chart-colors";
 
 interface MetadataGroupingProps {
@@ -52,15 +52,6 @@ interface MetadataGroupingProps {
 
 function colorForGroup(group: MetadataGroup, index: number): string {
   return group.isSpecial ? SPECIAL_GROUP_COLOR : getGroupColor(index);
-}
-
-function formatDurationSec(sec: number | null): string {
-  if (sec === null) return "-";
-  if (sec < 1) return `${Math.round(sec * 1000)}ms`;
-  if (sec < 60) return `${sec.toFixed(1)}s`;
-  const min = sec / 60;
-  if (min < 60) return `${min.toFixed(1)}m`;
-  return `${(min / 60).toFixed(1)}h`;
 }
 
 function truncate(s: string, max: number): string {
@@ -253,7 +244,7 @@ function GroupTable({ groups }: { groups: MetadataGroup[] }) {
               </TableCell>
               <TableCell className="text-right tabular-nums">{g.count}</TableCell>
               <TableCell className="text-right tabular-nums">
-                {formatDurationSec(g.avgDurationSec)}
+                {formatSeconds(g.avgDurationSec)}
               </TableCell>
               <TableCell className="text-right tabular-nums">
                 {(g.errorRate * 100).toFixed(1)}%

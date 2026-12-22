@@ -18,6 +18,7 @@ import { formatBytes, formatDuration, formatTimestamp } from "@/lib/format";
 import type { Session, SessionDebugInfo } from "@/lib/types";
 import { getStatusConfig } from "@/lib/status";
 import { cn } from "@/lib/utils";
+import { isDarkMode } from "@/lib/use-theme";
 import { SessionLogs } from "./SessionLogs";
 
 interface SessionDetailProps {
@@ -41,15 +42,12 @@ function DetailRow({
   );
 }
 
-
 export function SessionDetail({ session, open, onClose }: SessionDetailProps) {
   const [fullSession, setFullSession] = useState<Session | null>(null);
   const [showLogs, setShowLogs] = useState(false);
   const [debugInfo, setDebugInfo] = useState<SessionDebugInfo | null>(null);
   const [showPreview, setShowPreview] = useState(false);
-  const isDark =
-    typeof document !== "undefined" &&
-    document.documentElement.classList.contains("dark");
+  const isDark = isDarkMode();
 
   useEffect(() => {
     if (session?.id) {
@@ -67,6 +65,7 @@ export function SessionDetail({ session, open, onClose }: SessionDetailProps) {
   }, [session?.id, session?.status]);
 
   const s = fullSession ?? session;
+  const statusCfg = s ? getStatusConfig(s.status) : null;
 
   return (
     <Sheet open={open} onOpenChange={(val) => !val && onClose()}>
@@ -74,14 +73,11 @@ export function SessionDetail({ session, open, onClose }: SessionDetailProps) {
         <SheetHeader>
           <SheetTitle className="flex items-center gap-2">
             Session Detail
-            {s && (() => {
-              const cfg = getStatusConfig(s.status);
-              return (
-                <Badge variant={cfg.badgeVariant} className={cn("border", cfg.className)}>
-                  {cfg.label}
-                </Badge>
-              );
-            })()}
+            {statusCfg && (
+              <Badge variant={statusCfg.badgeVariant} className={cn("border", statusCfg.className)}>
+                {statusCfg.label}
+              </Badge>
+            )}
           </SheetTitle>
           {s && <SheetDescription>{s.id}</SheetDescription>}
         </SheetHeader>

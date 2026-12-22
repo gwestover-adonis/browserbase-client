@@ -1,4 +1,5 @@
 import type { Session, SessionStatus } from "./types";
+import { sessionDurationSec } from "./format";
 
 // ── Types ──────────────────────────────────────────────────────────
 
@@ -49,7 +50,6 @@ export interface ConcurrencyResult {
   data: ConcurrencyDataPoint[];
   summary: ConcurrencySummary;
   rawMinutePeaks?: number[];
-  minuteRangeStartMs?: number;
 }
 
 // ── Helpers ────────────────────────────────────────────────────────
@@ -71,14 +71,7 @@ function toWeekKey(iso: string): string {
   return `${year}-W${String(weekNum).padStart(2, "0")}`;
 }
 
-function sessionDurationSec(s: Session): number | null {
-  if (!s.startedAt) return null;
-  const start = new Date(s.startedAt).getTime();
-  const end = s.endedAt ? new Date(s.endedAt).getTime() : Date.now();
-  return (end - start) / 1000;
-}
-
-export function resolveKeyPath(
+function resolveKeyPath(
   metadata: Record<string, unknown> | undefined,
   keyPath: string,
 ): unknown {
@@ -393,6 +386,5 @@ export function computeConcurrency(sessions: Session[]): ConcurrencyResult {
       granularity,
     },
     rawMinutePeaks: Array.from(minutePeaks),
-    minuteRangeStartMs: rangeStart,
   };
 }
