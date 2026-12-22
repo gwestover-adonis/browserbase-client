@@ -14,6 +14,7 @@ import { columns } from "./columns";
 import { filterSessions } from "@/lib/filter-sessions";
 import { defaultFilters, type PropertyFilters } from "@/lib/property-filters";
 import { useMetadataSchema } from "@/lib/metadata-schema";
+import { isCapped } from "@/lib/session-count";
 import { cn } from "@/lib/utils";
 
 const SessionDetail = lazy(() => import("./SessionDetail").then((m) => ({ default: m.SessionDetail })));
@@ -154,7 +155,7 @@ export function SessionsPage() {
             isLoading && "opacity-50",
           )}
         >
-          <MetricsStrip sessions={visible} />
+          <MetricsStrip sessions={visible} capped={isCapped(sessions.length)} />
           <Tabs value={activeTab} onValueChange={setActiveTab} className="flex-1 flex flex-col overflow-hidden min-h-0">
             <TabsList variant="line" className="shrink-0">
               <TabsTrigger value="table">

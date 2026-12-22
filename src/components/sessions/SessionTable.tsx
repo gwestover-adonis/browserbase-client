@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { sessionCountLabel } from "@/lib/session-count";
 
 function ariaSort<T>(column: Column<T>): "ascending" | "descending" | "none" | undefined {
   if (!column.getCanSort()) return undefined;
@@ -160,7 +161,7 @@ export function SessionTable<TData, TValue>({
 
       <div className="flex items-center justify-between py-4 shrink-0">
         <p className="text-sm text-muted-foreground">
-          {data.length} of {total} sessions
+          {sessionCountLabel({ ...table.getState().pagination, shown: data.length, loaded: total })}
         </p>
         <Pagination table={table} />
       </div>

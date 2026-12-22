@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import type { Session } from "@/lib/types";
 import { finishedDurations, median } from "@/lib/analytics";
 import { formatBytes, formatSeconds } from "@/lib/format";
+import { SESSION_LIST_CAP } from "@/lib/session-count";
 
 interface Metric {
   label: string;
@@ -26,7 +27,13 @@ function computeMetrics(sessions: Session[]): Metric[] {
   ];
 }
 
-export function MetricsStrip({ sessions }: { sessions: Session[] }) {
+interface MetricsStripProps {
+  sessions: Session[];
+  /** Browserbase returned its maximum, so older sessions may be missing. */
+  capped: boolean;
+}
+
+export function MetricsStrip({ sessions, capped }: MetricsStripProps) {
   const metrics = useMemo(() => computeMetrics(sessions), [sessions]);
 
   return (
@@ -40,6 +47,11 @@ export function MetricsStrip({ sessions }: { sessions: Session[] }) {
           )}
         </span>
       ))}
+      {capped && (
+        <span role="status" className="ml-auto text-amber-700 dark:text-amber-400">
+          Only the newest {SESSION_LIST_CAP.toLocaleString("en-US")} sessions are loaded. Narrow by status or metadata to find older ones.
+        </span>
+      )}
     </div>
   );
 }
